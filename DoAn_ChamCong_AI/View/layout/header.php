@@ -10,24 +10,16 @@
 </head>
 <body>
 <header class="topbar">
-    <?php if (isset($_SESSION['user_id'])): ?>
-        <?php if ((int)($_SESSION['ma_vai_tro'] ?? 0) === 1): ?>
+    <?php if (isset($_SESSION['user_id']) && ($_SESSION['is_admin'] ?? false) === true): ?>
             <?php $activeAction = $_GET['action'] ?? 'index'; ?>
             <nav class="topbar-nav" aria-label="Quản lý">
                 <a href="/?action=dashboard" <?= $activeAction === 'dashboard' ? 'aria-current="page"' : '' ?>>Tổng quan</a>
                 <a href="/" <?= $activeAction === 'index' ? 'aria-current="page"' : '' ?>>Nhân viên</a>
-                <a href="/?action=face_registration" <?= $activeAction === 'face_registration' ? 'aria-current="page"' : '' ?>>Đăng ký khuôn mặt</a>
                 <a href="/?action=shifts" <?= $activeAction === 'shifts' ? 'aria-current="page"' : '' ?>>Phân ca</a>
-                <a href="/?action=live_attendance" <?= $activeAction === 'live_attendance' ? 'aria-current="page"' : '' ?>>Chấm công trực tiếp</a>
-                <a href="/?action=attendance" <?= $activeAction === 'attendance' ? 'aria-current="page"' : '' ?>>Tra cứu chấm công</a>
+                <a href="/?action=attendance" <?= $activeAction === 'attendance' ? 'aria-current="page"' : '' ?>>Chấm công</a>
                 <a href="/?action=monitoring" <?= $activeAction === 'monitoring' ? 'aria-current="page"' : '' ?>>Sức khỏe &amp; Cảnh báo</a>
                 <a href="/?action=devices" <?= $activeAction === 'devices' ? 'aria-current="page"' : '' ?>>Thiết bị</a>
             </nav>
-        <?php elseif ((int)($_SESSION['ma_vai_tro'] ?? 0) === 2): ?>
-            <nav class="topbar-nav" aria-label="Trang cá nhân">
-                <a href="/?action=my" <?= ($_GET['action'] ?? '') === 'my' ? 'aria-current="page"' : '' ?>>Trang của tôi</a>
-            </nav>
-        <?php endif; ?>
         <div class="topbar-account">
             <div class="account-meta">
                 <span class="account-name"><?= htmlspecialchars((string)($_SESSION['display_name'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></span>

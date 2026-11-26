@@ -24,8 +24,13 @@ def main():
     with tempfile.TemporaryDirectory(prefix='pbl4-ci-http-') as temporary:
         run_http_tests(php, root, env, Path(temporary))
         run_enrollment_tests(php, root, env, Path(temporary))
-    subprocess.run([sys.executable, '-B', str(root/'tools/test_desktop_runtime.py'), '--database', '-v'],
-                   env=env, check=True, timeout=60)
+    # The former Tk desktop shell was removed when kiosk/enrollment moved to
+    # the PHP Web application. Exercise its supported Web service contracts
+    # instead of invoking a deleted desktop test module.
+    for test in ('test_kiosk_attendance_service.php', 'test_attendance_camera_binding.php',
+                 'test_face_embedding_integrity.php'):
+        subprocess.run([str(php), str(root/'DoAn_ChamCong_AI/tests'/test)],
+                       env=env, check=True, timeout=60)
     run_admin_tests(php, root, env)
 
 

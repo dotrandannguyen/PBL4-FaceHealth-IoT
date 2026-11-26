@@ -36,7 +36,7 @@ jobs:
         run: |
           python -B tools/test_ai_enrollment.py -v
           python -B tools/test_status_training_runtime.py -v
-      - name: Isolated DB, HTTP and desktop regressions
+      - name: Isolated DB, HTTP and Web/Kiosk regressions
         env:
           PBL4_TEST_DATABASE: isolated
           MARIADB_HOST: 127.0.0.1

@@ -16,11 +16,29 @@ function samples(int $axis = 0): array {
     return array_map(static fn(string $pose): array => ['pose' => $pose, 'vector' => pack('g*', ...$vector), 'image' => $png],
         ['frontal','left','right','up','down']);
 }
+function replaceSamples(FaceEmbeddingModel $model, int $employeeId, array $batch): array {
+    // replaceByEmployee now uses optimistic gallery revisions. Independent
+    // workers may race after reading the same revision, so retry a stale
+    // revision with a fresh one while preserving the enrollment batch.
+    for ($attempt = 0; $attempt < 8; $attempt++) {
+        $revision = $model->enrollmentRevision($employeeId)['revision'];
+        try {
+            return $model->replaceByEmployee($employeeId, $batch, $revision);
+        } catch (FaceEnrollmentConflict $exception) {
+            if ($attempt === 7) {
+                throw $exception;
+            }
+            usleep(10000);
+        }
+    }
+
+    throw new RuntimeException('Could not refresh enrollment revision.');
+}
 $pdo = Database::getConnection();
 $model = new FaceEmbeddingModel();
 $mode = $argv[1] ?? '';
 if ($mode === 'worker') {
-    echo json_encode($model->replaceByEmployee(20, samples((int)$argv[2])), JSON_THROW_ON_ERROR);
+    echo json_encode(replaceSamples($model, 20, samples((int)$argv[2])), JSON_THROW_ON_ERROR);
     exit;
 }
 if ($mode === 'inspect') {
@@ -40,8 +58,18 @@ $pdo->exec("INSERT INTO NhanVien (MaNV,HoTen,MaVaiTro) VALUES (20,'Enrollment mo
 $account = $pdo->prepare("INSERT INTO TaiKhoan (MaNV,TenDangNhap,MatKhau) VALUES (22,'enrollment-test-admin',:password)");
 $account->execute(['password' => password_hash('isolated-test-password', PASSWORD_DEFAULT)]);
 $batch = samples();
-$ids = $model->replaceByEmployee(20, $batch);
+$emptyRevision = $model->enrollmentRevision(20)['revision'];
+$ids = replaceSamples($model, 20, $batch);
 ensure(count($ids) === 5 && $model->countByEmployee(20) === 5, 'Initial five samples');
+$committedRevision = $model->enrollmentRevision(20)['revision'];
+$changedBatch = samples(1);
+try {
+    $model->replaceByEmployee(20, $changedBatch, $emptyRevision);
+    throw new RuntimeException('Stale enrollment revision was accepted');
+} catch (FaceEnrollmentConflict $expected) {
+    ensure($model->enrollmentRevision(20)['revision'] === $committedRevision,
+        'Stale revision changed the existing gallery');
+}
 $avatar = $pdo->query('SELECT AnhKhuonMat FROM NhanVien WHERE MaNV=20')->fetchColumn();
 ensure($avatar === 'data:image/png;base64,' . base64_encode($batch[0]['image']), 'Avatar must match first sample and MIME');
 $before = $model->findByEmployee(20);
@@ -53,14 +81,14 @@ $bad = $batch; $bad[0]['vector'] = pack('g*', ...array_fill(0, 512, NAN)); $inva
 $bad = $batch; $bad[0]['vector'] = str_repeat("\0", 2048); $invalid[] = $bad;
 $bad = $batch; $bad[0]['image'] = 'invalid image'; $invalid[] = $bad;
 foreach ($invalid as $case) {
-    try { $model->replaceByEmployee(20, $case); throw new RuntimeException('Invalid batch accepted'); }
+    try { replaceSamples($model, 20, $case); throw new RuntimeException('Invalid batch accepted'); }
     catch (InvalidArgumentException $expected) {}
     ensure($model->findByEmployee(20) === $before, 'Invalid batch changed old samples');
 }
 $pdo->exec("CREATE TRIGGER fail_enrollment_avatar BEFORE UPDATE ON NhanVien FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Injected avatar failure'");
 foreach (['replace','delete'] as $operation) {
     try {
-        if ($operation === 'replace') { $model->replaceByEmployee(20, samples(1)); }
+        if ($operation === 'replace') { replaceSamples($model, 20, samples(1)); }
         else { $model->deleteByEmployee(20); }
         throw new RuntimeException('Expected rollback failure');
     } catch (PDOException $expected) {}

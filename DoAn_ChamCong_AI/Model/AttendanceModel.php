@@ -289,31 +289,59 @@ final class AttendanceModel
     }
 
     /** Tạo bản ghi check-in và trả MaCC mới; ảnh JPEG được lưu dạng LOB nếu có. */
-    public function insertCheckin(int $employeeId, int $deviceId, int $shiftId, ?string $image): int
+    public function insertCheckin(
+        int $employeeId,
+        int $deviceId,
+        int $shiftId,
+        ?string $image,
+        string $theTrang = 'Chưa đánh giá',
+        ?string $occurredAt = null
+    ): int
     {
-        $statement = Database::getConnection()->prepare(<<<'SQL'
-            INSERT INTO ChamCong (MaNV, GioVao, GioRa, MaTB, MaCa, AnhVao)
-            VALUES (:employee_id, CURRENT_TIMESTAMP, NULL, :device_id, :shift_id, :image)
+        $connection = $this->connection ?? Database::getConnection();
+        $statement = $connection->prepare(<<<'SQL'
+            INSERT INTO ChamCong (
+                MaNV, GioVao, GioRa, MaTB, MaCa, AnhVao, TheTrangVao, TheTrang
+            )
+            VALUES (
+                :employee_id, :occurred_at, NULL, :device_id, :shift_id,
+                :image, :the_trang_vao, :the_trang
+            )
             SQL);
         $statement->bindValue(':employee_id', $employeeId, PDO::PARAM_INT);
         $statement->bindValue(':device_id', $deviceId, PDO::PARAM_INT);
         $statement->bindValue(':shift_id', $shiftId, PDO::PARAM_INT);
         $statement->bindValue(':image', $image, $image === null ? PDO::PARAM_NULL : PDO::PARAM_LOB);
+        $statement->bindValue(':occurred_at', $occurredAt ?? date('Y-m-d H:i:s'));
+        $statement->bindValue(':the_trang_vao', $theTrang);
+        $statement->bindValue(':the_trang', $theTrang);
         $statement->execute();
 
-        return (int)Database::getConnection()->lastInsertId();
+        return (int)$connection->lastInsertId();
     }
 
     /** Ghi giờ checkout và ảnh ra cho đúng MaCC. */
-    public function updateCheckout(int $attendanceId, ?string $image): void
+    public function updateCheckout(
+        int $attendanceId,
+        ?string $image,
+        ?string $theTrang = null,
+        ?string $occurredAt = null
+    ): void
     {
-        $statement = Database::getConnection()->prepare(<<<'SQL'
-            UPDATE ChamCong
-            SET GioRa = CURRENT_TIMESTAMP, AnhRa = :image
-            WHERE MaCC = :attendance_id
-            SQL);
+        $connection = $this->connection ?? Database::getConnection();
+        $sql = 'UPDATE ChamCong SET GioRa = :occurred_at, AnhRa = :image';
+        if ($theTrang !== null) {
+            $sql .= ', TheTrangRa = :the_trang_ra, TheTrang = :the_trang';
+        }
+        $sql .= ' WHERE MaCC = :attendance_id';
+        $statement = $connection->prepare($sql);
         $statement->bindValue(':image', $image, $image === null ? PDO::PARAM_NULL : PDO::PARAM_LOB);
+        if ($theTrang !== null) {
+            $statement->bindValue(':the_trang_ra', $theTrang);
+            $statement->bindValue(':the_trang', $theTrang);
+        }
         $statement->bindValue(':attendance_id', $attendanceId, PDO::PARAM_INT);
+        $statement->bindValue(':occurred_at', $occurredAt ?? date('Y-m-d H:i:s'));
         $statement->execute();
     }
 

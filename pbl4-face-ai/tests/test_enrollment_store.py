@@ -12,18 +12,42 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from src.atomic_storage import save_gallery, atomic_write
-from src.enrollment_pose import estimate_pose, check_pose_match
+from src.enrollment_pose import (
+    PITCH_DOWN_THRESHOLD,
+    PITCH_UP_THRESHOLD,
+    estimate_pose,
+    check_pose_match,
+)
 from src.gallery_store import GalleryCache, replace_from_loader, update_gallery
 
 
 class PoseTests(unittest.TestCase):
     def test_five_distinct_poses(self):
         for expected, nose in [('frontal', (5, 5)), ('left', (3, 5)),
-                               ('right', (7, 5)), ('up', (5, 3)), ('down', (5, 8))]:
+                               ('right', (7, 5)), ('up', (5, 2)), ('down', (5, 8))]:
             actual, metrics = estimate_pose([(0, 0), (10, 0), nose, (3, 10), (7, 10)])
             self.assertEqual(actual, expected)
             for requested in ('frontal', 'left', 'right', 'up', 'down', 'invalid'):
                 self.assertEqual(check_pose_match(requested, actual, metrics), requested == expected)
+
+    def test_pitch_threshold_boundaries_are_explicit(self):
+        landmarks = lambda pitch: [(0, 0), (10, 0), (5, pitch * 10), (3, 10), (7, 10)]
+
+        below_up, below_up_metrics = estimate_pose(landmarks(PITCH_UP_THRESHOLD - 0.001))
+        at_up, at_up_metrics = estimate_pose(landmarks(PITCH_UP_THRESHOLD))
+        above_up, _ = estimate_pose(landmarks(PITCH_UP_THRESHOLD + 0.001))
+        at_down, at_down_metrics = estimate_pose(landmarks(PITCH_DOWN_THRESHOLD))
+        above_down, above_down_metrics = estimate_pose(landmarks(PITCH_DOWN_THRESHOLD + 0.001))
+
+        self.assertEqual(below_up, 'up')
+        self.assertEqual(at_up, 'frontal')
+        self.assertEqual(above_up, 'frontal')
+        self.assertEqual(at_down, 'frontal')
+        self.assertEqual(above_down, 'down')
+        self.assertAlmostEqual(below_up_metrics['pitch_ratio'], PITCH_UP_THRESHOLD - 0.001, places=3)
+        self.assertAlmostEqual(at_up_metrics['pitch_ratio'], PITCH_UP_THRESHOLD, places=3)
+        self.assertAlmostEqual(at_down_metrics['pitch_ratio'], PITCH_DOWN_THRESHOLD, places=3)
+        self.assertAlmostEqual(above_down_metrics['pitch_ratio'], PITCH_DOWN_THRESHOLD + 0.001, places=3)
 
     def test_invalid_landmarks(self):
         for points in ([], [(0, 0)] * 5, [(0, 0, 1)] * 5,

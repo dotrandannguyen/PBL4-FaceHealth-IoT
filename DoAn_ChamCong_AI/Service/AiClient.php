@@ -1,37 +1,91 @@
 <?php
 declare(strict_types=1);
 
+/** Internal client for the dedicated AI1 service; camera ownership stays in PBL4's AI service. */
 final class AiClient
 {
     private string $baseUrl;
 
     public function __construct(?string $baseUrl = null)
     {
-        $this->baseUrl = rtrim($baseUrl ?? (getenv('AI_SERVICE_URL') ?: 'http://127.0.0.1:5001'), '/');
+        $this->baseUrl = rtrim($baseUrl ?? (
+            getenv('AI1_SERVICE_URL') ?: (getenv('AI_SERVICE_URL') ?: 'http://127.0.0.1:5002')
+        ), '/');
     }
 
-    /** Đọc trạng thái AI service nội bộ, không khởi chạy process Python mới. */
     public function health(): array
     {
         return $this->requestJson('GET', '/health');
     }
 
-    /** Yêu cầu AI service tải lại gallery từ endpoint nội bộ PHP. */
     public function refreshGallery(): array
     {
         return $this->requestJson('POST', '/api/ai/gallery/refresh');
     }
 
-    /** Gửi JPEG enrollment tới AI để kiểm tra pose mà chưa nhận sample lưu trữ. */
     public function inspectEnrollmentImage(string $jpeg, string $expectedPose): array
     {
         return $this->requestEnrollmentJson('/api/ai/enrollment/inspect', $jpeg, $expectedPose);
     }
 
-    /** Yêu cầu AI trả embedding và đúng JPEG đã dùng cho capture enrollment. */
-    public function captureEnrollmentSample(string $jpeg, string $expectedPose): array
+    public function captureEnrollmentSample(string $jpeg, string $expectedPose, ?string $referenceVector = null): array
     {
-        return $this->requestEnrollmentJson('/api/ai/enrollment/capture', $jpeg, $expectedPose);
+        return $this->requestEnrollmentJson('/api/ai/enrollment/capture', $jpeg, $expectedPose, $referenceVector);
+    }
+
+    public function recognizeJpeg(string $jpeg): array
+    {
+        return $this->send('POST', '/api/ai/recognize-image', $jpeg, 20, 'image/jpeg', true);
+    }
+
+    public function startRecognitionSession(): array
+    {
+        return $this->requestJson('POST', '/api/ai/recognition-sessions');
+    }
+
+    public function recognitionSessionStatus(string $sessionId): array
+    {
+        return $this->requestJson('GET', $this->sessionPath('recognition-sessions', $sessionId));
+    }
+
+    public function startEnrollmentSession(): array
+    {
+        return $this->requestJson('POST', '/api/ai/enrollment-sessions');
+    }
+
+    public function startManualEnrollmentLock(): array
+    {
+        return $this->requestJson('POST', '/api/ai/enrollment-manual-lock');
+    }
+
+    public function enrollmentSessionStatus(string $sessionId): array
+    {
+        return $this->requestJson('GET', $this->sessionPath('enrollment-sessions', $sessionId));
+    }
+
+    public function enrollmentSessionSamples(string $sessionId): array
+    {
+        return $this->requestJson('GET', $this->sessionPath('enrollment-sessions', $sessionId) . '/samples');
+    }
+
+    public function cancelEnrollmentSession(string $sessionId): array
+    {
+        return $this->requestJson('POST', $this->sessionPath('enrollment-sessions', $sessionId) . '/cancel');
+    }
+
+    public function closeEnrollmentSession(string $sessionId): array
+    {
+        return $this->requestJson('POST', $this->sessionPath('enrollment-sessions', $sessionId) . '/close');
+    }
+
+    private function sessionPath(string $kind, string $sessionId): string
+    {
+        if (!in_array($kind, ['recognition-sessions', 'enrollment-sessions'], true)
+            || !preg_match('/^[a-f0-9]{32}$/D', $sessionId)) {
+            throw new InvalidArgumentException('AI session ID is invalid.');
+        }
+
+        return '/api/ai/' . $kind . '/' . $sessionId;
     }
 
     private function requestJson(string $method, string $path): array
@@ -39,30 +93,43 @@ final class AiClient
         return $this->send($method, $path, $method === 'POST' ? '{}' : '', $method === 'POST' ? 30 : 4);
     }
 
-    private function requestEnrollmentJson(string $path, string $jpeg, string $expectedPose): array
-    {
-        $content = json_encode([
-            'image' => base64_encode($jpeg),
-            'expected_pose' => $expectedPose,
-        ], JSON_THROW_ON_ERROR);
-        return $this->send('POST', $path, $content, 20, true);
+    private function requestEnrollmentJson(
+        string $path,
+        string $jpeg,
+        string $expectedPose,
+        ?string $referenceVector = null
+    ): array {
+        $payload = ['image' => base64_encode($jpeg), 'expected_pose' => $expectedPose];
+        if ($referenceVector !== null) {
+            $payload['reference_vector'] = base64_encode($referenceVector);
+        }
+        return $this->send('POST', $path, json_encode($payload, JSON_THROW_ON_ERROR), 20);
     }
 
-    private function send(string $method, string $path, string $content, int $timeout, bool $allowRejection = false): array
-    {
-        $context = stream_context_create([
-            'http' => [
-                'method' => $method,
-                'header' => "Accept: application/json\r\nContent-Type: application/json\r\nAuthorization: Bearer " . (getenv('PBL4_INTERNAL_TOKEN') ?: '') . "\r\n",
-                'content' => $content,
-                'timeout' => $timeout,
-                'ignore_errors' => true,
-                'follow_location' => 0,
-            ],
-        ]);
+    private function send(
+        string $method,
+        string $path,
+        string $content,
+        int $timeout,
+        string $contentType = 'application/json',
+        bool $allowConflict = false
+    ): array {
+        $token = getenv('PBL4_INTERNAL_TOKEN') ?: '';
+        if ($token === '') {
+            throw new RuntimeException('AI1 internal token is not configured.');
+        }
+        $headers = "Accept: application/json\r\nContent-Type: {$contentType}\r\nAuthorization: Bearer {$token}\r\n";
+        $context = stream_context_create(['http' => [
+            'method' => $method,
+            'header' => $headers,
+            'content' => $content,
+            'timeout' => $timeout,
+            'ignore_errors' => true,
+            'follow_location' => 0,
+        ]]);
         $body = @file_get_contents($this->baseUrl . $path, false, $context, 0, 8 * 1024 * 1024 + 1);
         if (!is_string($body) || strlen($body) > 8 * 1024 * 1024) {
-            throw new RuntimeException('AI service is unavailable.');
+            throw new RuntimeException('AI1 service is unavailable.');
         }
         $status = 0;
         foreach ($http_response_header ?? [] as $header) {
@@ -71,11 +138,11 @@ final class AiClient
             }
         }
         $response = json_decode($body, true);
-        if (!is_array($response) || !is_bool($response['success'] ?? null)
-            || ($status !== 200 && !($allowRejection && $status === 409 && $response['success'] === false))) {
-            throw new RuntimeException('AI service returned an invalid response.');
+        $accepted = ($status >= 200 && $status < 300)
+            || ($status === 409 && is_array($response) && ($response['success'] ?? null) === false);
+        if (!is_array($response) || !is_bool($response['success'] ?? null) || !$accepted) {
+            throw new RuntimeException('AI1 service returned an invalid response.');
         }
-
         return $response;
     }
 }

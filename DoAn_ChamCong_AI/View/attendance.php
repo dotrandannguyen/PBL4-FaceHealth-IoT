@@ -1,4 +1,5 @@
 <?php require __DIR__ . '/layout/header.php'; ?>
+<?php if ($activeTab === 'attendance'): ?>
 <?php
 $paginationQuery = [
     'action' => 'attendance',
@@ -10,8 +11,34 @@ $paginationQuery = [
 ];
 $pageUrl = static fn(int $targetPage): string => '/?' . http_build_query($paginationQuery + ['page' => $targetPage]);
 ?>
+<?php endif; ?>
 <main class="page-container">
     <section class="workspace" aria-label="Tra cứu chấm công">
+        <nav class="workspace-tabs" aria-label="Các mục chấm công">
+            <a href="/?action=attendance" <?= $activeTab === 'attendance' ? 'aria-current="page"' : '' ?>>Chấm công</a>
+            <a href="/?action=attendance&amp;tab=live" <?= $activeTab === 'live' ? 'aria-current="page"' : '' ?>>Giám sát trực tiếp</a>
+            <a href="/?action=attendance&amp;tab=scan_history" <?= $activeTab === 'scan_history' ? 'aria-current="page"' : '' ?>>Lịch sử quét thất bại</a>
+        </nav>
+        <?php if ($activeTab === 'scan_history'): ?>
+            <?php require __DIR__ . '/partials/scan_history.php'; ?>
+        <?php elseif ($activeTab === 'live'): ?>
+            <?php require __DIR__ . '/partials/live_attendance.php'; ?>
+        <?php else: ?>
+        <section class="ai1-recognition" data-ai1-recognition data-csrf="<?= htmlspecialchars(CsrfToken::token(), ENT_QUOTES, 'UTF-8') ?>" aria-label="Nhận diện khuôn mặt AI1">
+            <div class="ai1-recognition-copy">
+                <p class="eyebrow">AI1 · ArcFace buffalo_l</p>
+                <h2>Quét khuôn mặt</h2>
+                <p>Dùng ba khung hình mới, kiểm tra chúng nhất quán rồi chọn khung rõ nhất. Chức năng này chỉ hiển thị kết quả nhận diện, không ghi chấm công.</p>
+                <button class="button button--primary" type="button" data-ai1-recognition-start>Bắt đầu quét</button>
+                <p class="ai1-recognition-status" data-ai1-recognition-status data-state="idle" role="status" aria-live="polite">Sẵn sàng</p>
+                <div class="ai1-recognition-result" data-ai1-recognition-result hidden></div>
+            </div>
+            <div class="ai1-recognition-camera-wrap">
+                <img data-ai1-recognition-camera alt="Khung hình camera AI1" hidden>
+                <canvas data-ai1-recognition-canvas hidden aria-label="Khung hình nhận diện tốt nhất"></canvas>
+                <div data-ai1-recognition-empty>Camera dùng chung từ nguồn hiện tại.</div>
+            </div>
+        </section>
         <form class="workspace-filters attendance-workspace-filters" method="get" action="/">
             <input type="hidden" name="action" value="attendance">
             <div class="filter-grid attendance-filter-grid">
@@ -55,12 +82,6 @@ $pageUrl = static fn(int $targetPage): string => '/?' . http_build_query($pagina
             </div>
         </form>
 
-    <?php if (!empty($_SESSION['attendance_success'])): ?>
-        <div class="notice notice--success" role="status" style="margin-bottom:1rem;"><?= htmlspecialchars($_SESSION['attendance_success'], ENT_QUOTES, 'UTF-8'); unset($_SESSION['attendance_success']); ?></div>
-    <?php endif; ?>
-    <?php if (!empty($_SESSION['attendance_error'])): ?>
-        <div class="notice notice--error" role="alert" style="margin-bottom:1rem;"><?= htmlspecialchars($_SESSION['attendance_error'], ENT_QUOTES, 'UTF-8'); unset($_SESSION['attendance_error']); ?></div>
-    <?php endif; ?>
     <?php if ($error !== null): ?>
         <div class="notice notice--error" role="alert"><?= htmlspecialchars($error, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></div>
     <?php endif; ?>
@@ -74,29 +95,10 @@ $pageUrl = static fn(int $targetPage): string => '/?' . http_build_query($pagina
                     <caption class="visually-hidden">Trạng thái chấm công và ảnh bằng chứng</caption>
                     <thead><tr>
                         <th>Ngày</th><th>Mã NV</th><th>Họ tên</th><th>Ca</th>
-                        <th>Giờ vào</th><th>Ảnh vào</th><th>Thể trạng vào</th>
-                        <th>Giờ ra</th><th>Ảnh ra</th><th>Thể trạng ra</th>
+                        <th>Giờ vào</th><th>Ảnh vào</th><th>Giờ ra</th><th>Ảnh ra</th>
                         <th>Trạng thái vào</th><th>Trạng thái ra</th>
-                        <th>Thao tác</th>
                     </tr></thead>
                     <tbody>
-                    <?php
-                    $renderTheTrang = static function(?string $status): string {
-                        if ($status === null || $status === '') {
-                            return '<span class="evidence-empty">--</span>';
-                        }
-                        if ($status === 'Kiệt sức') {
-                            return '<span class="status-pill" style="background:#fee2e2;color:#b91c1c;border:1px solid #f87171;font-weight:600;">🔴 Kiệt sức</span>';
-                        }
-                        if ($status === 'Mệt mỏi') {
-                            return '<span class="status-pill" style="background:#fef3c7;color:#b45309;border:1px solid #fbbf24;font-weight:600;">🟡 Mệt mỏi</span>';
-                        }
-                        if ($status === 'Bình thường') {
-                            return '<span class="status-pill" style="background:#dcfce7;color:#15803d;border:1px solid #86efac;font-weight:600;">🟢 Bình thường</span>';
-                        }
-                        return '<span class="status-pill">' . htmlspecialchars($status, ENT_QUOTES, 'UTF-8') . '</span>';
-                    };
-                    ?>
                     <?php foreach ($attendanceRows as $row): ?>
                         <?php
                         $id = (int)$row['MaNV'];
@@ -125,7 +127,6 @@ $pageUrl = static fn(int $targetPage): string => '/?' . http_build_query($pagina
                                 }
                                 ?>
                             </td>
-                            <td><?= $renderTheTrang($row['TheTrangVao'] ?? null) ?></td>
                             <td><?= $row['GioRa'] ? htmlspecialchars((new DateTimeImmutable((string)$row['GioRa']))->format('H:i:s'), ENT_QUOTES, 'UTF-8') : '--' ?></td>
                             <td class="evidence-cell">
                                 <?php
@@ -139,23 +140,8 @@ $pageUrl = static fn(int $targetPage): string => '/?' . http_build_query($pagina
                                 }
                                 ?>
                             </td>
-                            <td><?= $row['GioRa'] ? $renderTheTrang($row['TheTrangRa'] ?? null) : '<span class="evidence-empty">--</span>' ?></td>
                             <td><?= htmlspecialchars((string)$row['TrangThaiVao'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></td>
                             <td><?= htmlspecialchars((string)$row['TrangThaiRa'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></td>
-                            <td style="text-align:center;white-space:nowrap;">
-                                <?php if (!empty($row['MaCC'])): ?>
-                                    <form method="post" action="/?action=delete_attendance" onsubmit="return confirm('Bạn có chắc chắn muốn xóa phiên chấm công này (#<?= (int)$row['MaCC'] ?>)?');" style="display:inline-block;margin:0;">
-                                        <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
-                                        <input type="hidden" name="id" value="<?= (int)$row['MaCC'] ?>">
-                                        <input type="hidden" name="return_query" value="<?= htmlspecialchars($_SERVER['QUERY_STRING'] ?? '', ENT_QUOTES, 'UTF-8') ?>">
-                                        <button type="submit" class="button button--danger button--small" style="padding:3px 8px;font-size:12px;background:#ef4444;color:#fff;border:none;border-radius:4px;cursor:pointer;display:inline-flex;align-items:center;gap:3px;" title="Xóa phiên chấm công">
-                                            🗑️ Xóa
-                                        </button>
-                                    </form>
-                                <?php else: ?>
-                                    <span class="evidence-empty">--</span>
-                                <?php endif; ?>
-                            </td>
                         </tr>
                     <?php endforeach; ?>
                     </tbody>
@@ -178,8 +164,11 @@ $pageUrl = static fn(int $targetPage): string => '/?' . http_build_query($pagina
             <?php endif; ?>
         <?php endif; ?>
     </div>
+        <?php endif; ?>
     </section>
 </main>
 <?php require __DIR__ . '/partials/evidence_lightbox.php'; ?>
 <script src="/public/js/evidence_lightbox.js" defer></script>
+<script src="/public/js/face_recognition.js" defer></script>
+<?php if ($activeTab === 'live'): ?><script src="/public/js/live_attendance.js" defer></script><?php endif; ?>
 <?php require __DIR__ . '/layout/footer.php'; ?>

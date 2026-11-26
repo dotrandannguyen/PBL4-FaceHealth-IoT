@@ -2,23 +2,26 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../Model/DeviceModel.php';
+require_once __DIR__ . '/../Service/AttendanceCameraBinding.php';
 require_once __DIR__ . '/AuthController.php';
 
 final class DeviceController
 {
-    /** Hiển thị danh sách thiết bị; không kích hoạt camera hoặc nhận diện khuôn mặt. */
+    /** Hiển thị danh sách thiết bị đã khai báo, không điều khiển thiết bị. */
     public function index(): void
     {
         AuthController::requireAdmin();
 
         $devices = [];
-        $deviceError = null;
+        $error = null;
+        $attendanceCameraDeviceId = null;
         try {
             $devices = (new DeviceModel())->findAll();
+            $attendanceCameraDeviceId = AttendanceCameraBinding::deviceId($devices);
         } catch (Throwable $exception) {
             error_log('Device list read failed: ' . $exception->getMessage());
             http_response_code(500);
-            $deviceError = 'Không thể tải thông tin thiết bị.';
+            $error = 'Không thể tải danh sách thiết bị. Vui lòng thử lại sau.';
         }
 
         $pageTitle = 'Thiết bị';

@@ -22,8 +22,20 @@ def run_enrollment_tests(php, root, env, directory):
     flags = subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
     fixture = root / 'DoAn_ChamCong_AI/tests/integration_enrollment.php'
     def cli(mode):
-        result = subprocess.run([str(php), str(fixture), mode], env=env, check=True,
-                                capture_output=True, timeout=30, creationflags=flags)
+        try:
+            result = subprocess.run([str(php), str(fixture), mode], env=env, check=True,
+                                    capture_output=True, timeout=30, creationflags=flags)
+        except subprocess.CalledProcessError as error:
+            output = '\n'.join((error.stdout or b'').decode('utf-8', errors='replace').splitlines()
+                               + (error.stderr or b'').decode('utf-8', errors='replace').splitlines())
+            for key in ('MARIADB_PASSWORD', 'PBL4_INTERNAL_TOKEN', 'AI_SERVICE_TOKEN'):
+                secret = env.get(key)
+                if secret:
+                    output = output.replace(secret, '[REDACTED]')
+            raise RuntimeError(
+                f'Enrollment DB fixture failed in mode {mode!r} (exit {error.returncode}):\n'
+                + output[-4000:]
+            ) from error
         return result.stdout.decode('utf-8')
     output = cli('')
     if 'PASS:' not in output:

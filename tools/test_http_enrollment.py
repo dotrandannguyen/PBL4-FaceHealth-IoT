@@ -17,6 +17,10 @@ from test_http_attendance import php_server
 JPEG = base64.b64decode('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAj/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AJ/AB//Z')
 
 def run_enrollment_tests(php, root, env, directory):
+    # Earlier isolated attendance fixtures add a second device. Bind this
+    # enrollment-only server to its known test device instead of relying on
+    # the single-device fallback used by an empty bootstrap database.
+    env = dict(env, AI1_CAMERA_DEVICE_ID='1')
     if env.get('PBL4_TEST_DATABASE') != 'isolated' or int(env['MARIADB_PORT']) == 3306:
         raise RuntimeError('Only use the disposable database runner')
     flags = subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0

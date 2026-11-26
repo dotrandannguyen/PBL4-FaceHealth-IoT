@@ -78,6 +78,12 @@ def run_enrollment_tests(php, root, env, directory):
             if self.headers.get('Authorization') != 'Bearer ' + token:
                 self.reply(401, dict(success=False))
                 return
+            if self.path == '/api/ai/enrollment-sessions':
+                self.reply(200, dict(success=True, session_id='a' * 32))
+                return
+            if self.path.endswith('/cancel') or self.path.endswith('/close'):
+                self.reply(200, dict(success=True))
+                return
             if self.path.endswith('/gallery/refresh'):
                 state['refresh_count'] += 1
                 # A dishonest 503 body must never become gallery_updated=true.

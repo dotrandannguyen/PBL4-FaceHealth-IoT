@@ -46,10 +46,12 @@ if ($mode === 'inspect') {
     echo json_encode(['samples' => $rows, 'avatar' => $pdo->query('SELECT AnhKhuonMat FROM NhanVien WHERE MaNV=21')->fetchColumn()], JSON_THROW_ON_ERROR);
     exit;
 }
-if ($mode === 'fail_avatar' || $mode === 'clear_failure') {
-    $pdo->exec('DROP TRIGGER IF EXISTS fail_enrollment_avatar');
-    if ($mode === 'fail_avatar') {
-        $pdo->exec("CREATE TRIGGER fail_enrollment_avatar BEFORE UPDATE ON NhanVien FOR EACH ROW BEGIN IF NEW.MaNV IN (20,21) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Injected avatar failure'; END IF; END");
+if ($mode === 'fail_enrollment_write' || $mode === 'clear_failure') {
+    $pdo->exec('DROP TRIGGER IF EXISTS fail_enrollment_insert');
+    $pdo->exec('DROP TRIGGER IF EXISTS fail_enrollment_delete');
+    if ($mode === 'fail_enrollment_write') {
+        $pdo->exec("CREATE TRIGGER fail_enrollment_insert BEFORE INSERT ON FaceEmbedding FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Injected enrollment insert failure'");
+        $pdo->exec("CREATE TRIGGER fail_enrollment_delete BEFORE DELETE ON FaceEmbedding FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Injected enrollment delete failure'");
     }
     echo 'OK';
     exit;
@@ -59,6 +61,7 @@ $account = $pdo->prepare("INSERT INTO TaiKhoan (MaNV,TenDangNhap,MatKhau) VALUES
 $account->execute(['password' => password_hash('isolated-test-password', PASSWORD_DEFAULT)]);
 $batch = samples();
 $emptyRevision = $model->enrollmentRevision(20)['revision'];
+$employeeAvatar = $pdo->query('SELECT AnhKhuonMat FROM NhanVien WHERE MaNV=20')->fetchColumn();
 $ids = replaceSamples($model, 20, $batch);
 ensure(count($ids) === 5 && $model->countByEmployee(20) === 5, 'Initial five samples');
 $committedRevision = $model->enrollmentRevision(20)['revision'];
@@ -71,7 +74,11 @@ try {
         'Stale revision changed the existing gallery');
 }
 $avatar = $pdo->query('SELECT AnhKhuonMat FROM NhanVien WHERE MaNV=20')->fetchColumn();
-ensure($avatar === 'data:image/png;base64,' . base64_encode($batch[0]['image']), 'Avatar must match first sample and MIME');
+ensure($avatar === $employeeAvatar, 'Enrollment must not overwrite the employee profile image');
+$storedImageHashes = $pdo->query('SELECT SHA2(AnhKhuonMat,256) FROM FaceEmbedding WHERE MaNV=20 ORDER BY MaEmbedding')->fetchAll(PDO::FETCH_COLUMN);
+ensure(count($storedImageHashes) === 5
+    && count(array_filter($storedImageHashes, static fn(string $hash): bool => $hash === hash('sha256', $batch[0]['image']))) === 5,
+    'All five enrollment images must be stored with their embeddings');
 $before = $model->findByEmployee(20);
 $invalid = [];
 $invalid[] = array_slice($batch, 0, 4);
@@ -85,17 +92,22 @@ foreach ($invalid as $case) {
     catch (InvalidArgumentException $expected) {}
     ensure($model->findByEmployee(20) === $before, 'Invalid batch changed old samples');
 }
-$pdo->exec("CREATE TRIGGER fail_enrollment_avatar BEFORE UPDATE ON NhanVien FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Injected avatar failure'");
 foreach (['replace','delete'] as $operation) {
+    if ($operation === 'replace') {
+        $pdo->exec("CREATE TRIGGER fail_enrollment_insert BEFORE INSERT ON FaceEmbedding FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Injected enrollment insert failure'");
+    } else {
+        $pdo->exec("CREATE TRIGGER fail_enrollment_delete BEFORE DELETE ON FaceEmbedding FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Injected enrollment delete failure'");
+    }
     try {
         if ($operation === 'replace') { replaceSamples($model, 20, samples(1)); }
         else { $model->deleteByEmployee(20); }
         throw new RuntimeException('Expected rollback failure');
     } catch (PDOException $expected) {}
-    ensure($model->findByEmployee(20) === $before, 'Avatar failure did not roll back samples');
-    ensure($pdo->query('SELECT AnhKhuonMat FROM NhanVien WHERE MaNV=20')->fetchColumn() === $avatar, 'Avatar changed on failure');
+    ensure($model->findByEmployee(20) === $before, 'Enrollment write failure did not roll back samples');
+    ensure($pdo->query('SELECT AnhKhuonMat FROM NhanVien WHERE MaNV=20')->fetchColumn() === $avatar, 'Enrollment failure changed employee profile image');
+    $pdo->exec('DROP TRIGGER IF EXISTS fail_enrollment_insert');
+    $pdo->exec('DROP TRIGGER IF EXISTS fail_enrollment_delete');
 }
-$pdo->exec('DROP TRIGGER fail_enrollment_avatar');
 $processes = [];
 for ($i=0; $i<4; $i++) {
     $process = proc_open([PHP_BINARY, __FILE__, 'worker', (string)$i],

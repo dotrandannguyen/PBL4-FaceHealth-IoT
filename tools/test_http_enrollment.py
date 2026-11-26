@@ -173,7 +173,7 @@ def run_enrollment_tests(php, root, env, directory):
                 if post('face_enrollment_capture')['captured'] != count:
                     raise AssertionError('Rejected sample changed batch progress')
             before = json.loads(cli('inspect'))
-            cli('fail_avatar')
+            cli('fail_enrollment_write')
             post('face_enrollment_complete', 500)
             if json.loads(cli('inspect')) != before:
                 raise AssertionError('Failed save changed DB')
@@ -183,8 +183,10 @@ def run_enrollment_tests(php, root, env, directory):
             if saved['saved'] != 5 or saved['gallery_updated']:
                 raise AssertionError('DB save and refresh failure conflated')
             saved_db = json.loads(cli('inspect'))
-            if len(saved_db['samples']) != 5 or not saved_db['avatar'].startswith('data:image/jpeg;base64,'):
-                raise AssertionError('Saved samples/avatar missing')
+            expected_image_hash = hashlib.sha256(JPEG).hexdigest()
+            if (len(saved_db['samples']) != 5 or saved_db['avatar'] is not None
+                    or any(sample['image_hash'] != expected_image_hash for sample in saved_db['samples'])):
+                raise AssertionError('Five enrollment images were not preserved separately from the profile image')
             refresh_count = state['refresh_count']
             if post('face_enrollment_complete') != saved or json.loads(cli('inspect')) != saved_db:
                 raise AssertionError('Lost response replay wrote another batch')
@@ -207,7 +209,7 @@ def run_enrollment_tests(php, root, env, directory):
             post('face_enrollment_complete', 410)
             if json.loads(cli('inspect')) != saved_db:
                 raise AssertionError('Cancel changed previous enrollment')
-            cli('fail_avatar')
+            cli('fail_enrollment_write')
             post('face_registration_delete', 500)
             if json.loads(cli('inspect')) != saved_db:
                 raise AssertionError('Delete failure did not roll back')

@@ -86,9 +86,9 @@ final class AttendanceModel
             SELECT
                 NV.MaNV,
                 NV.HoTen,
-                CLV.TenCa,
-                CLV.GioBatDau,
-                CLV.GioKetThuc,
+                COALESCE(RecordedCLV.TenCa, AssignedCLV.TenCa) AS TenCa,
+                COALESCE(RecordedCLV.GioBatDau, AssignedCLV.GioBatDau) AS GioBatDau,
+                COALESCE(RecordedCLV.GioKetThuc, AssignedCLV.GioKetThuc) AS GioKetThuc,
                 CC.MaCC,
                 CC.GioVao,
                 CC.GioRa,
@@ -97,16 +97,18 @@ final class AttendanceModel
             FROM NhanVien NV
             LEFT JOIN PhanCaNhanVien PCN
                 ON PCN.MaNV = NV.MaNV AND PCN.NgayLamViec = :work_date
-            LEFT JOIN CaLamViec CLV ON CLV.MaCa = PCN.MaCa
+            LEFT JOIN CaLamViec AssignedCLV
+                ON AssignedCLV.MaCa = PCN.MaCa AND AssignedCLV.TrangThai = 1
             LEFT JOIN ChamCong CC ON CC.MaCC = (
                 SELECT CC2.MaCC
                 FROM ChamCong CC2
                 WHERE CC2.MaNV = NV.MaNV
                     AND CC2.GioVao >= :attendance_start
                     AND CC2.GioVao < :attendance_end
-                ORDER BY CC2.GioVao ASC, CC2.MaCC ASC
+                ORDER BY CC2.GioVao DESC, CC2.MaCC DESC
                 LIMIT 1
             )
+            LEFT JOIN CaLamViec RecordedCLV ON RecordedCLV.MaCa = CC.MaCa
             WHERE 1 = 1 {$filter}
             ORDER BY NV.MaNV
             SQL;

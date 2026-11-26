@@ -92,7 +92,7 @@ check((int)$pdo->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TA
 // Also execute the complete fresh-install schema in a second disposable database.
 $pdo->exec(str_replace('DoAn_ChamCong_AI_MariaDB', 'PBL4_Fresh_Test', $schema));
 $pdo->exec('USE DoAn_ChamCong_AI_MariaDB');
-$pdo->exec("INSERT INTO VaiTro VALUES (1,'Admin'),(2,'Employee'); INSERT INTO ThietBi VALUES (1,'Test','Online');
+$pdo->exec("INSERT INTO VaiTro VALUES (1,'Quản trị viên'),(2,'Nhân viên'); INSERT INTO ThietBi VALUES (1,'Test','Online');
     INSERT INTO CaLamViec (MaCa,TenCa,GioBatDau,GioKetThuc) VALUES (1,'Test','08:00','17:00');
     INSERT INTO NhanVien (MaNV,HoTen,MaVaiTro) VALUES (1,'Test One',2),(2,'Test Two',2),(3,'Test Three',2);
     INSERT INTO DanhMucBieuHien (MaBieuHien,TenBieuHien) VALUES (1,'Normal'),(2,'Fatigue'),(3,'Exhausted');

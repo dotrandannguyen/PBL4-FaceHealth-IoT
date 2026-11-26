@@ -271,6 +271,19 @@ final class AttendanceModel
         return $shift === false ? null : $shift;
     }
 
+    /** Resolve the shift already saved on an attendance row, even if deactivated. */
+    public function findRecordedShift(int $shiftId): ?array
+    {
+        $connection = $this->connection ?? Database::getConnection();
+        $statement = $connection->prepare(
+            'SELECT MaCa, TenCa, GioBatDau, GioKetThuc FROM CaLamViec WHERE MaCa = :id'
+        );
+        $statement->execute(['id' => $shiftId]);
+        $shift = $statement->fetch(PDO::FETCH_ASSOC);
+
+        return $shift === false ? null : $shift;
+    }
+
     public function findTodayRecord(int $employeeId, string $date): ?array
     {
         $statement = Database::getConnection()->prepare(<<<'SQL'

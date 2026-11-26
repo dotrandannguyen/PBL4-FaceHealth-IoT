@@ -35,6 +35,7 @@ shiftAssertSame('Tăng ca', $defaultShift['TenCa'] ?? null, 'Lowest active shift
 shiftAssertSame('19:50:07', $defaultShift['GioBatDau'] ?? null, 'Default shift time is returned');
 $pdo->exec('UPDATE CaLamViec SET TrangThai = 0 WHERE TrangThai = 1');
 shiftAssertSame(null, (new AttendanceModel($pdo))->findDefaultActiveShift(), 'No active default shift returns null');
+shiftAssertSame('Tăng ca', (new AttendanceModel($pdo))->findRecordedShift(5)['TenCa'] ?? null, 'Existing attendance keeps its deactivated shift');
 
 $model = new AttendanceModel($pdo);
 $checkinId = $model->insertCheckin(22, 1, 5, null, 'Bình thường', '2026-11-19 12:00:00.000');
@@ -48,4 +49,4 @@ shiftAssertSame('2026-11-19 20:53:32.000', $updated['GioRa'] ?? null, 'Check-out
 shiftAssertSame('Chưa đánh giá', $updated['TheTrangRa'] ?? null, 'Check-out status is retained');
 shiftAssertSame('Chưa đánh giá', $updated['TheTrang'] ?? null, 'Current attendance status is updated');
 
-echo "Attendance shift and event persistence: 14 checks passed using in-memory SQLite; no production database was used.\n";
+echo "Attendance shift and event persistence: 15 checks passed using in-memory SQLite; no production database was used.\n";

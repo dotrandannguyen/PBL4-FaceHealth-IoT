@@ -78,7 +78,7 @@ def run_enrollment_tests(php, root, env, directory):
             if self.headers.get('Authorization') != 'Bearer ' + token:
                 self.reply(401, dict(success=False))
                 return
-            if self.path == '/api/ai/enrollment-sessions':
+            if self.path in ('/api/ai/enrollment-sessions', '/api/ai/enrollment-manual-lock'):
                 self.reply(200, dict(success=True, session_id='a' * 32))
                 return
             if self.path.endswith('/cancel') or self.path.endswith('/close'):
@@ -141,7 +141,7 @@ def run_enrollment_tests(php, root, env, directory):
             def post(action, expected=200, csrf=None):
                 return expect(request('POST', '/?action=' + action + '&id=21',
                                      {'_csrf_token': csrf if csrf is not None else csrf_token,
-                                      'device_id': '1'}), expected)
+                                      'device_id': '1', 'mode': 'MANUAL'}), expected)
             expect(request('POST', '/?action=face_enrollment_start&id=21'), 302)
             login = expect(request('GET', '/?action=login'), 200)
             login_csrf = re.search(rb'name="_csrf_token" value="([a-f0-9]+)"', login).group(1).decode()

@@ -56,8 +56,8 @@ if ($mode === 'fail_enrollment_write' || $mode === 'clear_failure') {
     echo 'OK';
     exit;
 }
-$pdo->exec("INSERT INTO NhanVien (MaNV,HoTen,MaVaiTro) VALUES (20,'Enrollment model',2),(21,'Enrollment HTTP',2),(22,'Enrollment admin',1)");
-$account = $pdo->prepare("INSERT INTO TaiKhoan (MaNV,TenDangNhap,MatKhau) VALUES (22,'enrollment-test-admin',:password)");
+$pdo->exec("INSERT INTO NhanVien (MaNV,HoTen,MaVaiTro) VALUES (20,'Enrollment model',2),(21,'Enrollment HTTP',2)");
+$account = $pdo->prepare("INSERT INTO TaiKhoan (MaNV,LoaiTaiKhoan,TenDangNhap,MatKhau) VALUES (NULL,'ADMIN','enrollment-test-admin',:password)");
 $account->execute(['password' => password_hash('isolated-test-password', PASSWORD_DEFAULT)]);
 $batch = samples();
 $emptyRevision = $model->enrollmentRevision(20)['revision'];

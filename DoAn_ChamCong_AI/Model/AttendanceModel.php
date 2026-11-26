@@ -92,6 +92,8 @@ final class AttendanceModel
                 CC.MaCC,
                 CC.GioVao,
                 CC.GioRa,
+                COALESCE(CC.TheTrangVao, CC.TheTrang, 'Chưa đánh giá') AS TheTrangVao,
+                CC.TheTrangRa,
                 CASE WHEN COALESCE(OCTET_LENGTH(CC.AnhVao), 0) > 0 THEN 1 ELSE 0 END AS HasImageIn,
                 CASE WHEN COALESCE(OCTET_LENGTH(CC.AnhRa), 0) > 0 THEN 1 ELSE 0 END AS HasImageOut
             FROM NhanVien NV

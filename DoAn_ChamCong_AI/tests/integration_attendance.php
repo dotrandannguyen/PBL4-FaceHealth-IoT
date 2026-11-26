@@ -144,9 +144,12 @@ check($pdo->query('SELECT GioRa FROM ChamCong WHERE MaNV=3')->fetchColumn() === 
 $pdo->exec("INSERT INTO CaLamViec (MaCa,TenCa,GioBatDau,GioKetThuc) VALUES (2,'Replacement','09:00','18:00'); UPDATE CaLamViec SET TrangThai=0 WHERE MaCa=1");
 $originalShift = $service->processEvent(AttendancePayload::fromArray(event('66666666-6666-4666-8666-666666666666', 3, 'Normal', -1800)));
 check($originalShift['action'] === 'checkout' && $originalShift['MaCa'] === 1, 'Checkout changed historical shift');
+$completedBefore = $pdo->query('SELECT GioRa FROM ChamCong WHERE MaNV=3')->fetchColumn();
 $pdo->exec('UPDATE CaLamViec SET TrangThai=0');
 $complete = $service->processEvent(AttendancePayload::fromArray(event('77777777-7777-4777-8777-777777777777', 3, 'Normal', -900)));
 check($complete['action'] === 'completed' && $complete['MaCa'] === 1, 'Completed attendance needs an active shift');
+check($pdo->query('SELECT COUNT(*) FROM ChamCong WHERE MaNV=3')->fetchColumn() == 1, 'Completed scan created a third attendance row');
+check($pdo->query('SELECT GioRa FROM ChamCong WHERE MaNV=3')->fetchColumn() === $completedBefore, 'Completed scan rewrote checkout time');
 $pdo->exec('UPDATE CaLamViec SET TrangThai=1 WHERE MaCa=1');
 
 $early = event('88888888-8888-4888-8888-888888888888', 2, 'Normal', -4000);

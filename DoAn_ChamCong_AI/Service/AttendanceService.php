@@ -49,6 +49,28 @@ final class AttendanceService
                     'employee' => $event['MaNV'], 'device' => $event['MaTB'], 'occurred' => $event['occurred_at']]);
 
             $record = $this->attendance->findTodayRecord($event['MaNV'], $event['work_date']);
+            if ($record !== null && $record['GioRa'] !== null) {
+                // A completed attendance is terminal: do not turn a third scan
+                // into another checkout or rewrite its evidence/timestamp.
+                $result = [
+                    'status' => 'completed',
+                    'event_id' => $event['event_id'],
+                    'action' => 'completed',
+                    'message' => 'Nhân viên đã hoàn tất chấm công hôm nay.',
+                    'MaCC' => (int)$record['MaCC'],
+                ];
+                if ($record['MaCa'] !== null) {
+                    $result['MaCa'] = (int)$record['MaCa'];
+                }
+                $pdo->prepare('UPDATE AttendanceEvent SET ResultJson = :result WHERE EventId = :event')
+                    ->execute([
+                        'result' => json_encode($result, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+                        'event' => $event['event_id'],
+                    ]);
+                $pdo->commit();
+                return $result;
+            }
+
             if ($record !== null && $record['MaCa'] !== null) {
                 $shift = $this->attendance->findRecordedShift((int)$record['MaCa']);
             } else {
@@ -74,12 +96,6 @@ final class AttendanceService
                     $event['status_label'], $event['occurred_at']);
                 $attendanceId = (int)$record['MaCC'];
                 $result += ['action' => 'checkout', 'message' => 'Chấm công ra thành công.'];
-            } else {
-                // Đã checkout trước đó nhưng quẹt thẻ tiếp -> Cập nhật lại giờ ra mới nhất (tăng ca / ra về muộn)
-                $this->attendance->updateCheckout((int)$record['MaCC'], $event['image'],
-                    $event['status_label'], $event['occurred_at']);
-                $attendanceId = (int)$record['MaCC'];
-                $result += ['action' => 'checkout', 'message' => 'Cập nhật giờ ra thành công.'];
             }
             $result['MaCC'] = $attendanceId;
             if ($result['status'] === 'success' || $result['status'] === 'completed') {

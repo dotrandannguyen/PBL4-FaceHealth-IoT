@@ -44,7 +44,13 @@ services:
       PBL4_INTERNAL_TOKEN: ${PBL4_INTERNAL_TOKEN:?Set PBL4_INTERNAL_TOKEN in .env}
       PYTHON_EXECUTABLE: /usr/bin/python3
       AI_SERVICE_URL: http://host.docker.internal:5001
+      AI1_SERVICE_URL: http://host.docker.internal:5002
       CAMERA_FRAME_URL: http://host.docker.internal:5001/internal/camera/frame
+      AI1_CAMERA_DEVICE_ID: ${AI1_CAMERA_DEVICE_ID:-}
+      AI1_DUPLICATE_FACE_THRESHOLD: ${AI1_DUPLICATE_FACE_THRESHOLD:-}
+      AI1_DUPLICATE_FACE_THRESHOLD_VALIDATED: ${AI1_DUPLICATE_FACE_THRESHOLD_VALIDATED:-0}
+      AI1_DUPLICATE_FACE_MODEL: ${AI1_DUPLICATE_FACE_MODEL:-buffalo_l}
+      AI1_DUPLICATE_FACE_AGGREGATION: ${AI1_DUPLICATE_FACE_AGGREGATION:-max_5x5_cosine}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:

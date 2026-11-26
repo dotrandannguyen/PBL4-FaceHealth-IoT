@@ -1,36 +1,42 @@
-"""Registration gates and UI state without a model, camera, Web or database."""
+"""Regression contracts for the supported Web face-enrollment flow.
+
+The old Tkinter ``gui_register.py`` was removed in commit d796e7a alongside
+the move to PHP enrollment pages and the browser client.  The lower-level
+capture helpers remain unit-tested, while the UI assertions now cover the
+current Web/controller/AI1 integration instead of importing the retired GUI.
+"""
 import io
+import re
 from pathlib import Path
 import sys
-import types
 import unittest
-from unittest.mock import Mock, patch
+import types
+from unittest.mock import patch
 
 import numpy as np
 from PIL import Image
 
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+WEB_ROOT = PROJECT_ROOT / 'DoAn_ChamCong_AI'
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.registration_capture import assess_frame, capture_sample, render_guide, guide_bounds
-
-with patch.dict(sys.modules, {'src.face_engine': types.SimpleNamespace(FaceEngine=object)}):
-    import gui_register
-
-
-class Variable:
-    def __init__(self, value=None):
-        self.value = value
-    def get(self):
-        return self.value
-    def set(self, value):
-        self.value = value
 
 
 def sample_face(pose='frontal', bbox=(220, 105, 420, 385)):
     nose = {'frontal': (320, 224), 'left': (310, 224), 'right': (330, 224),
-            'up': (320, 210), 'down': (320, 240)}[pose]
+            'up': (320, 195), 'down': (320, 240)}[pose]
     return types.SimpleNamespace(
         bbox=np.array(bbox), kps=np.array([(280, 180), (360, 180), nose, (290, 260), (350, 260)]),
         det_score=.99, embedding=np.ones(512, dtype=np.float32))
+
+
+def php_method_body(source, method):
+    match = re.search(r'(?:public|private|protected) function ' + re.escape(method) + r'\([^)]*\)[^{]*\{', source)
+    if match is None:
+        raise AssertionError(f'PHP method {method} is missing')
+    tail = source[match.end():]
+    next_method = re.search(r'^\s*(?:public|private|protected) function ', tail, re.MULTILINE)
+    return tail[:next_method.start()] if next_method else tail
 
 
 class CaptureGateTests(unittest.TestCase):
@@ -62,7 +68,7 @@ class CaptureGateTests(unittest.TestCase):
         face.kps = None
         self.assertFalse(assess_frame(self.frame, [face]).ready)
 
-    def test_manual_and_auto_capture_share_gate_and_keep_original_storage_format(self):
+    def test_capture_keeps_paired_sample_shape_and_full_frame_image(self):
         with patch('src.enrollment_samples.sample_from_frame') as encode:
             with self.assertRaises(ValueError):
                 capture_sample(self.frame, [sample_face(bbox=(0, 0, 10, 10))], 'frontal')
@@ -75,9 +81,9 @@ class CaptureGateTests(unittest.TestCase):
         with Image.open(io.BytesIO(sample['image'])) as original:
             self.assertEqual(original.size, (640, 480))
 
-    def test_guide_is_centered_and_rendering_does_not_mutate_input(self):
+    def test_guide_rendering_does_not_mutate_input(self):
         original = self.frame.copy()
-        x1, y1, x2, y2 = guide_bounds(self.frame.shape)
+        x1, _y1, x2, _y2 = guide_bounds(self.frame.shape)
         self.assertAlmostEqual((x1 + x2) / 2, 320, delta=1)
         rendered = render_guide(self.frame, [sample_face()], assess_frame(self.frame, [sample_face()]))
         self.assertEqual(rendered.shape, self.frame.shape)
@@ -85,148 +91,53 @@ class CaptureGateTests(unittest.TestCase):
         self.assertFalse(np.array_equal(rendered, original))
 
 
-def controls_owner(count=0):
-    person = dict(id=1, name='Nguyễn Văn A')
-    app = types.SimpleNamespace(
-        sync_busy=False, is_capturing=False, sample_busy=False,
-        engine=object(), camera_ready=True, employees={'selected': person},
-        employee_var=Variable('selected'), id_var=Variable('SV001'), name_var=Variable(person['name']),
-        registration_conflict=False, pending_action=None, registration_job=None,
-        pending_by_employee={}, capture_done=count == 5, samples_collected=[object()] * count,
-        btn_start=Mock(), btn_save=Mock(), btn_capture=Mock(), employee_combo=Mock(),
-        btn_refresh=Mock(), btn_reset=Mock())
-    return app
+class WebEnrollmentArchitectureTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.index = (WEB_ROOT / 'index.php').read_text(encoding='utf-8')
+        cls.controller = (WEB_ROOT / 'Controller' / 'FaceEnrollmentController.php').read_text(encoding='utf-8')
+        cls.client = (WEB_ROOT / 'public' / 'js' / 'face_registration_page.js').read_text(encoding='utf-8')
+        cls.view = (WEB_ROOT / 'View' / 'face_registration.php').read_text(encoding='utf-8')
+        cls.embedding_model = (WEB_ROOT / 'Model' / 'FaceEmbeddingModel.php').read_text(encoding='utf-8')
 
+    def test_web_enrollment_replaces_retired_tkinter_registration_window(self):
+        self.assertFalse((PROJECT_ROOT / 'pbl4-face-ai' / 'gui_register.py').exists())
+        self.assertTrue((WEB_ROOT / 'View' / 'face_registration.php').is_file())
+        self.assertTrue((WEB_ROOT / 'Controller' / 'FaceEnrollmentController.php').is_file())
+        self.assertTrue((WEB_ROOT / 'public' / 'js' / 'face_enrollment.js').is_file())
+        self.assertIn('/public/js/face_registration_page.js', self.view)
 
-class RegistrationUiStateTests(unittest.TestCase):
-    def test_save_requires_all_samples_and_canonical_employee_information(self):
-        for count in range(5):
-            app = controls_owner(count)
-            gui_register.RegisterApp._update_controls(app)
-            self.assertEqual(app.btn_save.configure.call_args.kwargs['state'], 'disabled')
-        app = controls_owner(5)
-        gui_register.RegisterApp._update_controls(app)
-        self.assertEqual(app.btn_save.configure.call_args.kwargs['state'], 'normal')
-        app.name_var.set('')
-        gui_register.RegisterApp._update_controls(app)
-        self.assertEqual(app.btn_save.configure.call_args.kwargs['state'], 'disabled')
-        app.name_var.set('Different identity')
-        gui_register.RegisterApp._update_controls(app)
-        self.assertEqual(app.btn_save.configure.call_args.kwargs['state'], 'disabled')
+    def test_browser_keeps_five_pose_order_auto_manual_and_capture_routes(self):
+        pose_block = re.search(r'const poses = \[(.*?)\n\s*\];', self.client, re.DOTALL)
+        self.assertIsNotNone(pose_block)
+        pose_keys = re.findall(r"key:\s*'([^']+)'", pose_block.group(1))
+        self.assertEqual(pose_keys, ['frontal', 'left', 'right', 'up', 'down'])
+        for action in ('face_enrollment_start', 'face_enrollment_pose', 'face_enrollment_capture',
+                       'face_enrollment_complete', 'face_enrollment_cancel'):
+            self.assertIn(f"post('{action}'", self.client)
+            self.assertIn(action, self.index)
+        self.assertIn('const HOLD_DURATION_MS = 250', self.client)
+        self.assertIn('if (payload.pose_ok)', self.client)
+        self.assertIn('await captureCurrentPose()', self.client)
+        self.assertIn("e.code === 'Space'", self.client)
 
-    def test_busy_deleting_or_conflicted_batch_cannot_be_saved(self):
-        for key, value in [('sync_busy', True), ('is_capturing', True), ('sample_busy', True),
-                           ('registration_conflict', True), ('pending_action', 'delete')]:
-            app = controls_owner(5)
-            setattr(app, key, value)
-            gui_register.RegisterApp._update_controls(app)
-            self.assertEqual(app.btn_save.configure.call_args.kwargs['state'], 'disabled', key)
+    def test_mutating_controller_methods_require_admin_session_and_csrf(self):
+        for method in ('start', 'inspectPose', 'capture', 'complete', 'cancel', 'deleteRegistration'):
+            body = php_method_body(self.controller, method)
+            self.assertIn('$this->requestEmployeeId()', body, method)
+            self.assertIn('$this->requirePostCsrf()', body, method)
 
-    def test_fifth_capture_waits_for_explicit_save(self):
-        app = controls_owner(5)
-        app._save_registration = Mock()
-        app._update_controls = Mock()
-        app.progress_var, app.hint_var, app.status_var = Variable(80), Variable(), Variable()
-        gui_register.RegisterApp._finalize_registration(app)
-        self.assertFalse(app.is_capturing)
-        self.assertTrue(app.capture_done)
-        self.assertEqual(app.progress_var.get(), 100)
-        app._save_registration.assert_not_called()
+        set_source = php_method_body(self.controller, 'setCameraSource')
+        self.assertIn('AuthController::requireAdmin()', set_source)
+        self.assertIn('$this->requirePostCsrf()', set_source)
+        self.assertIn('AuthController::requireAdmin();', php_method_body(self.controller, 'requestEmployeeId'))
 
-    def test_resume_uses_five_durable_samples_even_without_camera_or_model(self):
-        app = controls_owner()
-        app.registration_job = 'pending-batch'
-        app.pending_by_employee = {1: {'samples': [{}] * 5}}
-        app.camera_ready, app.engine = False, None
-        gui_register.RegisterApp._update_controls(app)
-        self.assertEqual(app.btn_save.configure.call_args.kwargs['state'], 'normal')
-        self.assertEqual(app.btn_start.configure.call_args.kwargs['state'], 'disabled')
-
-    def test_camera_module_switch_waits_for_writes_then_closes_without_discard_prompt(self):
-        app = types.SimpleNamespace(running=True, sync_busy=True, status_var=Variable(),
-            samples_collected=[object()], registration_job=None, frame_timer='preview-timer',
-            after=Mock(), after_cancel=Mock(), pump=Mock(), io=Mock(), _finish_close=Mock())
-        app.on_close = types.MethodType(gui_register.RegisterApp.on_close, app)
-        with patch.object(gui_register.messagebox, 'askyesno') as question:
-            app.on_close(from_dashboard=True)
-            self.assertTrue(app.running)
-            app.pump.close.assert_not_called()
-            retry = app.after.call_args.args[1]
-            app.sync_busy = False
-            retry()
-            self.assertFalse(app.running)
-            app.pump.close.assert_called_once()
-            app.io.close.assert_called_once()
-            app._finish_close.assert_called_once()
-            question.assert_not_called()
-
-    def test_camera_release_finishes_before_destroy_without_joining_ui_thread(self):
-        app = types.SimpleNamespace(pump=Mock(), after=Mock(), destroy=Mock(), _finish_close=Mock())
-        app.pump.thread.is_alive.return_value = True
-        gui_register.RegisterApp._finish_close(app)
-        app.destroy.assert_not_called()
-        app.pump.thread.join.assert_not_called()
-        app.pump.thread.is_alive.return_value = False
-        gui_register.RegisterApp._finish_close(app)
-        app.destroy.assert_called_once()
-
-    def test_five_real_capture_callbacks_collect_paired_samples_before_save(self):
-        app = controls_owner()
-        app.current_step, app.session_token = 0, 1
-        app.samples_collected, app.embeddings_collected, app._sample_crops = [], [], []
-        app.is_capturing = True
-        app.ready_timer, app.flash_timer = 0, 0
-        app.progress_var, app.conf_var, app.hint_var, app.status_var = Variable(0), Variable(), Variable(), Variable()
-        app._update_controls, app._build_step_indicators, app._refresh_thumbnails = Mock(), Mock(), Mock()
-        app._save_registration = Mock()
-        app._finalize_registration = types.MethodType(gui_register.RegisterApp._finalize_registration, app)
-        def submit(work, success, failure):
-            try:
-                result = work()
-            except Exception as error:
-                failure(error)
-                raise
-            success(result)
-        app.io = types.SimpleNamespace(submit=submit)
-        frame = np.random.default_rng(123).integers(65, 195, (480, 640, 3), dtype=np.uint8)
-        for pose in ('frontal', 'left', 'right', 'up', 'down'):
-            gui_register.RegisterApp._do_capture(app, frame, [sample_face(pose)])
-        self.assertEqual([sample['pose'] for sample in app.samples_collected],
-                         ['frontal', 'left', 'right', 'up', 'down'])
-        self.assertEqual(len(app._sample_crops), 5)
-        self.assertTrue(app.capture_done)
-        self.assertFalse(app.is_capturing)
-        self.assertFalse(app.sample_busy)
-        app._save_registration.assert_not_called()
-
-
-class NativeRegistrationLayoutTests(unittest.TestCase):
-    def test_primary_controls_fit_small_window_and_preview_keeps_aspect_ratio(self):
-        patches = [patch.object(gui_register.RegisterApp, name) for name in
-                   ('_load_engine_async', '_open_webcam', '_poll_frame', '_load_employees')]
-        for replacement in patches:
-            replacement.start()
-            self.addCleanup(replacement.stop)
-        try:
-            app = gui_register.RegisterApp()
-        except gui_register.tk.TclError as error:
-            self.skipTest(f'Native Tk unavailable: {error}')
-        self.addCleanup(app.destroy)
-        self.addCleanup(app.io.close)
-        for width, height in ((1180, 760), (1000, 700)):
-            app.geometry(f'{width}x{height}')
-            app.deiconify()
-            app.update()
-            for button in (app.btn_start, app.btn_capture, app.btn_save, app.btn_reset):
-                self.assertTrue(button.winfo_ismapped())
-                top = button.winfo_rooty() - app.winfo_rooty()
-                self.assertGreaterEqual(top, 0)
-                self.assertLess(top + button.winfo_height(), height - 25)
-        frame = np.zeros((480, 640, 3), dtype=np.uint8)
-        app._show_frame(frame)
-        self.assertAlmostEqual(app._current_photo.width() / app._current_photo.height(), 4 / 3, places=2)
-        self.assertEqual(len(app._thumbnail_widgets), 5)
-        self.assertEqual(app.btn_save['state'], 'disabled')
+    def test_enrollment_stages_five_samples_before_persisting(self):
+        complete = php_method_body(self.controller, 'complete')
+        self.assertIn('count(self::POSES)', complete)
+        self.assertIn('replaceByEmployee(', complete)
+        self.assertIn('checkDuplicateInsideTransaction(', self.embedding_model)
+        self.assertIn('$pdo->commit()', self.embedding_model)
 
 
 if __name__ == '__main__':

@@ -171,11 +171,18 @@ class TrainingTests(unittest.TestCase):
 
 
 class StatusPreviewRuntimeTests(unittest.TestCase):
-    def test_dashboard_attendance_enables_ai2_without_sensor_simulation(self):
-        import gui
-        launch=unittest.mock.Mock()
-        gui.FaceAIDashboard.handle_attendance(types.SimpleNamespace(camera_modules=types.SimpleNamespace(launch=launch)))
-        launch.assert_called_once_with('gui_attendance.py','Chấm công và trạng thái')
+    def test_web_kiosk_attendance_uses_ai1_without_starting_sensor_simulation(self):
+        web_root = ROOT.parent / 'DoAn_ChamCong_AI'
+        routes = (web_root / 'index.php').read_text(encoding='utf-8')
+        controller = (web_root / 'Controller' / 'KioskController.php').read_text(encoding='utf-8')
+        service = (web_root / 'Service' / 'KioskAttendanceService.php').read_text(encoding='utf-8')
+
+        self.assertIn("$action === 'kiosk_recognition_start' && $method === 'POST'", routes)
+        self.assertIn('$this->ai->startRecognitionSession()', controller)
+        self.assertIn("'recognitionSessionStatus'", service)
+        self.assertIn('recordFromRecognitionSession', controller)
+        self.assertNotIn('/api/iot/start', service)
+        self.assertNotIn('MockHardwareController', service)
 
     def test_camera_attendance_keys_do_not_trigger_mock_sensor_values(self):
         import demo_unified_iot as demo
@@ -252,37 +259,68 @@ class StatusPreviewRuntimeTests(unittest.TestCase):
             run_status_test(predictor_factory=invalid,camera_factory=camera,ui=object())
         camera.assert_not_called()
 
-    def test_dashboard_routes_status_to_managed_camera_window(self):
-        import gui
-        launch=unittest.mock.Mock()
-        owner=types.SimpleNamespace(camera_modules=types.SimpleNamespace(launch=launch))
-        gui.FaceAIDashboard.handle_test_status(owner)
-        launch.assert_called_once_with('gui_status.py','Test trạng thái')
+    def load_web_service(self):
+        module_name = f'ai_web_service_status_test_{uuid4().hex}'
+        spec = importlib.util.spec_from_file_location(module_name, ROOT / 'ai_web_service.py')
+        module = importlib.util.module_from_spec(spec)
+        stubs = {
+            'src.face_engine': types.SimpleNamespace(FaceEngine=object),
+            'src.verify': types.SimpleNamespace(load_db=lambda: {}),
+            'src.camera_source': types.SimpleNamespace(CameraSource=object),
+            'src.enrollment_pose': types.SimpleNamespace(
+                estimate_pose=lambda *args: ('frontal', {}),
+                check_pose_match=lambda *args: True,
+                get_pose_instruction=lambda *args: 'Look forward',
+            ),
+            'src.gallery_store': types.SimpleNamespace(replace_from_loader=lambda *args: None),
+            'src.gallery_payload': types.SimpleNamespace(build_gallery=lambda *args: {}),
+        }
+        with patch.dict(sys.modules, stubs):
+            spec.loader.exec_module(module)
+        return module
+
+    def test_status_preview_is_exposed_by_read_only_iot_status_api(self):
+        module = self.load_web_service()
+        with patch.object(module, 'get_camera', side_effect=AssertionError('status polling must not open camera')):
+            response = module.app.test_client().get('/api/iot/status')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()['success'], True)
+        self.assertEqual(response.get_json()['active'], False)
+        self.assertIsNone(response.get_json()['session'])
+
+    def test_status_api_reports_active_session_without_camera_or_window_launcher(self):
+        module = self.load_web_service()
+        module._iot_sessions['test-session'] = {
+            'session_id': 'test-session', 'created_at': module.time.monotonic(),
+            'MaNV': 'TEST', 'name': 'Synthetic test subject', 'matched': True,
+            'status': 'Normal', 'image_b64': None,
+        }
+        with patch.object(module, 'get_camera', side_effect=AssertionError('status polling must not open camera')):
+            response = module.app.test_client().get('/api/iot/status')
+        payload = response.get_json()
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(payload['active'])
+        self.assertEqual(payload['session']['session_id'], 'test-session')
+        self.assertEqual(payload['session']['MaNV'], 'TEST')
 
 
 class CollectorRuntimeTests(unittest.TestCase):
-    def test_dashboard_does_not_train_after_cancelled_or_failed_collection(self):
-        import gui
-        for codes,expected in (([2],1),([1],1),([0,1],2),([0,0],2)):
-            calls,messages=[],[]
-            pending=list(codes)
-            class Runner:
-                def run(self,command,**kwargs):
-                    calls.append(command)
-                    return types.SimpleNamespace(returncode=pending.pop(0), stdout=b'process output', stderr=b'Camera diagnostic')
-            owner=types.SimpleNamespace(train_busy=False,training_runner=Runner())
-            owner.training_io=types.SimpleNamespace(submit=lambda work,success,failure:success(work()))
-            with tempfile.TemporaryDirectory(prefix='pbl4-dashboard-log-') as temporary:
-                with patch.object(gui,'TRAIN_LOG_DIR',Path(temporary)), patch.object(gui.simpledialog,'askstring',return_value='P01'), patch.object(gui.messagebox,'askyesno',return_value=True), patch.object(gui.messagebox,'showinfo',side_effect=lambda *args:messages.append(args)), patch.object(gui.messagebox,'showerror',side_effect=lambda *args:messages.append(args)):
-                    gui.FaceAIDashboard.handle_train_status(owner)
-                logs=list(Path(temporary).glob('*.log'))
-                self.assertEqual(len(logs),expected)
-                self.assertTrue(all('Camera diagnostic' in log.read_text(encoding='utf-8') for log in logs))
-            self.assertEqual(len(calls),expected)
-            self.assertIn('--subject',calls[0])
-            self.assertIn('P01',calls[0])
-            self.assertFalse(owner.train_busy)
-            self.assertEqual(len(messages),1)
+    def test_cancelled_collection_keeps_existing_dataset_and_model_until_explicit_training(self):
+        with tempfile.TemporaryDirectory(prefix='pbl4-collector-test-') as temporary:
+            path=Path(temporary)/'dataset.csv'
+            path.write_bytes(encode_dataset(synthetic_rows()))
+            model=Path(temporary)/'status-model.pkl'
+            model.write_bytes(b'previous model artifact')
+            dataset_before=path.read_bytes()
+            model_before=model.read_bytes()
+
+            result=self.run_fake(path,[ord('q')])
+
+            self.assertEqual(result['saved'],0)
+            self.assertEqual(path.read_bytes(),dataset_before)
+            self.assertEqual(model.read_bytes(),model_before)
+            self.assertTrue((ROOT/'scripts'/'collect_status.py').is_file())
+            self.assertTrue((ROOT/'src'/'train_rf.py').is_file())
 
     def run_fake(self,path,keys,*,fail=False,availability=None):
         spec=importlib.util.spec_from_file_location('collector_under_test',ROOT/'scripts/collect_status.py')
@@ -355,9 +393,15 @@ class CollectorRuntimeTests(unittest.TestCase):
             self.assertEqual(self.run_fake(path,[ord('1')]*4+[ord('q')])['saved'],1)
             self.assertEqual(len(StatusDataset(path).inspect()),1)
 
-    def test_landmarks_reject_multiple_faces_and_degenerate_geometry(self):
+    def test_landmarks_select_largest_face_and_reject_degenerate_geometry(self):
         calls={}
-        mesh=types.SimpleNamespace(process=lambda frame:types.SimpleNamespace(multi_face_landmarks=[object(),object()]),close=lambda:None)
+        def fake_face(x1, y1, x2, y2):
+            landmarks = [types.SimpleNamespace(x=x1, y=y1) for _ in range(478)]
+            landmarks[1] = types.SimpleNamespace(x=x2, y=y2)
+            return types.SimpleNamespace(landmark=landmarks)
+
+        mesh=types.SimpleNamespace(process=lambda frame:types.SimpleNamespace(
+            multi_face_landmarks=[fake_face(.2,.2,.5,.5),fake_face(.1,.1,.9,.9)]),close=lambda:None)
         def build(**kwargs):
             calls.update(kwargs)
             return mesh
@@ -368,8 +412,19 @@ class CollectorRuntimeTests(unittest.TestCase):
         with patch.dict(sys.modules,mediapipe=mp,cv2=cv):
             spec.loader.exec_module(module)
             extractor=module.StatusFeatureExtractor()
-            self.assertIsNone(extractor.extract_features(np.zeros((16,16,3),np.uint8)))
+            selected=[]
+            with patch.object(extractor,'_calculate_ear',side_effect=lambda points:selected.append(points[0].copy()) or .3), \
+                 patch.object(extractor,'_calculate_mar',return_value=.1), \
+                 patch.object(extractor,'_calculate_head_pose',return_value=(0.,0.,0.)):
+                features=extractor.extract_features(np.zeros((16,16,3),np.uint8))
+            self.assertIsNotNone(features)
+            self.assertEqual(len(selected),1)
+            self.assertAlmostEqual(selected[0][0],16* .1)
+            self.assertAlmostEqual(selected[0][1],16* .1)
             self.assertEqual(calls['max_num_faces'],2)
+            mesh.process = lambda frame: types.SimpleNamespace(
+                multi_face_landmarks=[fake_face(.4,.4,.4,.4)])
+            self.assertIsNone(extractor.extract_features(np.zeros((16,16,3),np.uint8)))
             points=np.zeros((478,2))
             self.assertTrue(math.isnan(extractor._calculate_ear(points)))
             self.assertTrue(math.isnan(extractor._calculate_mar(points)))

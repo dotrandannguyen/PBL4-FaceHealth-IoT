@@ -3,6 +3,36 @@ declare(strict_types=1);
 
 final class AttendancePayload
 {
+    /** Build the existing event contract from a completed AI1 recognition session. */
+    public static function fromRecognitionSession(
+        string $sessionId,
+        int $employeeId,
+        int $deviceId,
+        ?string $evidenceJpeg
+    ): array {
+        if (!preg_match('/^[a-f0-9]{12}4[a-f0-9]{3}[89ab][a-f0-9]{15}$/Di', $sessionId)) {
+            throw new InvalidArgumentException('AI recognition session ID must be a UUID v4 hex string.');
+        }
+        $eventId = substr($sessionId, 0, 8) . '-'
+            . substr($sessionId, 8, 4) . '-'
+            . substr($sessionId, 12, 4) . '-'
+            . substr($sessionId, 16, 4) . '-'
+            . substr($sessionId, 20, 12);
+        $occurredAt = (new DateTimeImmutable('now', new DateTimeZone('Asia/Ho_Chi_Minh')))
+            ->format('Y-m-d\\TH:i:s.vP');
+
+        return self::fromArray([
+            'event_id' => $eventId,
+            'MaNV' => $employeeId,
+            'MaTB' => $deviceId,
+            'occurred_at' => $occurredAt,
+            'TrangThai' => 'Unknown',
+            'NhipTim' => null,
+            'SpO2' => null,
+            'image' => $evidenceJpeg === null ? null : base64_encode($evidenceJpeg),
+        ]);
+    }
+
     public static function fromArray(array $data): array
     {
         $eventId = $data['event_id'] ?? null;

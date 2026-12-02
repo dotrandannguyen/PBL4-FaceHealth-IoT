@@ -1,1 +1,2 @@
 DoAn_ChamCong_AI_Finetuned_Test/models/**/*.onnx filter=lfs diff=lfs merge=lfs -text
+DoAn_ChamCong_AI_Finetuned_Test/** -text

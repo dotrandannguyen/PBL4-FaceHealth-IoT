@@ -1,0 +1,27 @@
+{
+  "default_profile": "finetuned",
+  "profiles": {
+    "finetuned": {
+      "recognition_onnx": "models/finetuned/iresnet50_arcface_final.onnx",
+      "sha256": "38bcf8038914effe0b6172012d5d76dbf183c5c5025edac0ee7656cdec1e1373",
+      "threshold_reference": 0.25919216871261597,
+      "threshold_source": "final validation; not cleared for attendance writes",
+      "threshold_status": "PREVIEW_ONLY",
+      "gallery_backend": "php_mysql",
+      "gallery_database": "doan_chamcong_ai_finetuned_test",
+      "gallery_table": "FaceEmbedding_Finetuned"
+    },
+    "original": {
+      "recognition_onnx": "models/buffalo_l/w600k_r50.onnx",
+      "sha256": "4c06341c33c2ca1f86781dab0e829f88ad5b64be9fba56e56bc9ebdefc619e43",
+      "threshold_reference": 0.3232794404029846,
+      "threshold_source": "final validation; not cleared for attendance writes",
+      "threshold_status": "PREVIEW_ONLY",
+      "gallery_backend": "php_mysql",
+      "gallery_database": "doan_chamcong_ai_finetuned_test",
+      "gallery_table": "FaceEmbedding"
+    }
+  },
+  "attendance_writes_enabled": false,
+  "gallery_schema_strategy": "separate MySQL table namespace per recognition model profile"
+}

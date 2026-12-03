@@ -5,31 +5,31 @@
 #include "camera_pins.h"
 
 // =========================================================================
-// 1. CẤU HÌNH MẠNG WIFI (MẶC ĐỊNH SẴN SÀNG TỰ ĐỘNG KẾT NỐI)
+// 1. CẤU HÌNH KHO MẠNG WIFI (LƯU TRONG FLASH NVS - KHÔNG TỰ ĐỘNG KẾT NỐI)
 // =========================================================================
-#define DEFAULT_WIFI_SSID       "Phuong Thao"           // Tên WiFi
-#define DEFAULT_WIFI_PASS       "0796781776"            // Mật khẩu WiFi
+#define MAX_WIFI_VAULT_SLOTS        5                   // Số lượng mạng tối đa lưu trong Flash NVS
+#define STA_CONNECT_TIMEOUT_MS      15000               // Thời gian chờ kết nối tối đa khi người dùng bấm Kết nối
 
 // =========================================================================
-// 2. CẤU HÌNH MÁY CHỦ FLASK SERVER (MÁY TÍNH WINDOWS)
+// 2. CẤU HÌNH MÁY CHỦ FLASK SERVER MẶC ĐỊNH (KHI CHƯA CẤU HÌNH RIÊNG)
 // =========================================================================
-#define DEFAULT_SERVER_URL          "http://192.168.1.182:5001"
-#define DEFAULT_SERVER_REGISTER_URL "http://192.168.1.182:5001/api/register_camera"
+#define DEFAULT_SERVER_URL          "http://192.168.137.1:5001"
 #define HTTP_TIMEOUT_MS             5000                // Thời gian chờ phản hồi tối đa (ms)
 
 // =========================================================================
 // 3. THÔNG SỐ VẬN HÀNH STREAMING ON-DEMAND & mDNS (NODE 1)
 // =========================================================================
-#define MDNS_HOSTNAME          "esp32cam"          // Tên miền mạng cục bộ: http://esp32cam.local:81/stream
-#define STREAM_SERVER_PORT     81                  // Cổng phát luồng video MJPEG
-#define INDICATOR_LED_PIN      33                  // Đèn LED đỏ nhỏ sau lưng bo (Active LOW: LOW=Sáng, HIGH=Tắt)
-#define FLASH_LED_PIN          4                   // Đèn Flash công suất cao (Active HIGH)
+#define MDNS_HOSTNAME               "esp32cam"          // Tên miền mạng cục bộ: http://esp32cam.local/
+#define STREAM_SERVER_PORT          81                  // Cổng phát luồng video MJPEG & /capture
+#define INDICATOR_LED_PIN           33                  // Đèn LED đỏ nhỏ sau lưng bo (Active LOW: LOW=Sáng, HIGH=Tắt)
+#define FLASH_LED_PIN               4                   // Đèn Flash công suất cao (Active HIGH)
 
 // =========================================================================
-// 4. CẤU HÌNH AP WEB PORTAL DỰ PHÒNG KHI ĐỔI MẠNG (MẠNG MỞ 100% KHÔNG CẦN PASS)
+// 4. CẤU HÌNH AP WEB PORTAL THUẦN (MẠNG MỞ + CAPTIVE PORTAL 192.168.4.1)
 // =========================================================================
-// Nếu sau 15s không kết nối được WiFi, ESP32 sẽ tự phát WiFi này (không cần mật khẩu)
-#define AP_SSID                "ESP32-CAM-CONFIG"
-#define AP_PASS                NULL                // NULL = Không có mật khẩu, kết nối ngay tức thì
+// Khi bật nguồn hoặc nhấn Ngắt/RST, ESP32 phát AP thuần trên 1 kênh cố định để cấu hình siêu ổn định
+#define AP_SSID                     "ESP32-CAM-CONFIG"
+#define AP_PASS                     NULL                // NULL = Mạng mở không mật khẩu
+#define AP_CHANNEL                  6                   // Kênh cố định cho AP thuần (không nhảy kênh, không quét nền)
 
 #endif // CONFIG_H

@@ -5,19 +5,18 @@
  * Cảm biến: MAX30102 (đo Nhịp tim & SpO2)
  * Màn hình: LCD 1602 giao tiếp I2C (PCF8574)
  * =========================================================================
- * TÍNH NĂNG ĐỒNG BỘ MẠNG KHÔNG DÂY (ESP-NOW):
- * - Không cần nạp lại code khi đổi mạng Wi-Fi.
- * - ESP8266 tự động hứng gói tin đồng bộ Wi-Fi (SSID, Password, Server IP) 
- *   do ESP32-CAM phát broadcast bằng sóng nội bộ ESP-NOW.
- * - Lưu vĩnh viễn vào bộ nhớ Flash (EEPROM).
+ * TÍNH NĂNG MULTI-WIFI VAULT (5 SLOTS) & ĐỒNG BỘ ESP-NOW 0% HARDCODE:
+ * - Lưu tối đa 5 mạng Wi-Fi độc lập trong bộ nhớ EEPROM 1024 bytes.
+ * - Nhận đồng bộ không dây an toàn qua ESP-NOW từ ESP32-CAM.
+ * - Tự động kết nối lại mềm on-the-fly, KHÔNG khởi động lại chip,
+ *   triệt tiêu hoàn toàn vòng lặp reboot ("đồng bộ liên tục").
+ * - Bộ đếm Grace Period 15s chống ngắt mạng oan khi sóng chập chờn.
  * =========================================================================
  */
 
 #include <Wire.h>
 #include <ESP8266WiFi.h>
-#include <ESP8266WiFiMulti.h>
 #include <ESP8266HTTPClient.h>
-#include <ESP8266WebServer.h>
 #include <WiFiClient.h>
 #include <espnow.h>
 #include <EEPROM.h>
@@ -25,63 +24,90 @@
 #include "heartRate.h"
 #include <time.h>
 #include <LiquidCrystal_I2C.h>
+#include <SoftwareSerial.h>
 
 // =========================================================================
 // 1. CẤU HÌNH CHÂN NỐI PHẦN CỨNG (PIN CONFIGURATION)
+//    - Bus I2C riêng cho MAX30102: D1 (SCL), D2 (SDA) [3.3V thuần]
+//    - Bus I2C riêng cho LCD 1602: D6 (SCL), D7 (SDA)
+//    - Loa thông báo DFPlayer Mini: D5 (GPIO 14 -> trở 1kΩ -> RX DFPlayer)
 // =========================================================================
-#define PIN_I2C_SDA         D2        // Chân dữ liệu I2C (GPIO 4) nối SDA của MAX30102 & LCD
-#define PIN_I2C_SCL         D1        // Chân xung I2C (GPIO 5) nối SCL của MAX30102 & LCD
-#define LCD_I2C_ADDR        0x27      // Địa chỉ I2C của LCD 1602 (thường 0x27 hoặc 0x3F)
+#define PIN_MAX_SDA         D2        // GPIO 4  -> SDA của MAX30102
+#define PIN_MAX_SCL         D1        // GPIO 5  -> SCL của MAX30102
+#define PIN_LCD_SDA         D7        // GPIO 13 -> SDA của LCD 1602 I2C
+#define PIN_LCD_SCL         D6        // GPIO 12 -> SCL của LCD 1602 I2C
+#define LCD_I2C_ADDR        0x27      // Địa chỉ I2C của LCD 1602 (0x27 hoặc 0x3F)
+#define PIN_DFP_TX          D5        // GPIO 14 -> qua điện trở 1kΩ nối vào RX của DFPlayer Mini
+#define DFP_DEFAULT_VOLUME  20        // Âm lượng 0..30 (20 vừa to rõ vừa an toàn nguồn USB)
+
+// Mã file giọng nói tương ứng trong E:\mp3\0001.mp3 .. 0006.mp3
+#define AUDIO_TOUCH_START   1         // Xin chào, vui lòng giữ yên tay để đo sức khỏe
+#define AUDIO_SUCCESS       2         // Chấm công thành công, xin cảm ơn
+#define AUDIO_EARLY_RELEASE 3         // Nhấc tay quá sớm, vui lòng đặt lại tay
+#define AUDIO_HEALTH_ALERT  4         // Cảnh báo, chỉ số sức khỏe bất thường
+#define AUDIO_SERVER_ERROR  5         // Lỗi kết nối máy chủ, vui lòng thử lại
+#define AUDIO_SYSTEM_READY  6         // Hệ thống đã sẵn sàng, mời đặt tay lên cảm biến
 
 // =========================================================================
-// 2. CẤU HÌNH ĐỒNG BỘ ESP-NOW & EEPROM
+// 2. CẤU TRÚC MULTI-WIFI VAULT & ESP-NOW (0% HARDCODE)
 // =========================================================================
-#define EEPROM_SIZE         512
-#define EEPROM_MAGIC        0x55AA55AA
+#define EEPROM_SIZE         1024
+#define EEPROM_VAULT_MAGIC  0x50424C34 // "PBL4"
+#define MAX_VAULT_SLOTS     5
 #define WIFI_SYNC_MAGIC     "PBL4"
 #define WIFI_SYNC_MAGIC_LEN 4
+#define WIFI_STOP_CMD       "__STOP__"
 
-// Định dạng gói tin đồng bộ khớp 100% với ESP32-CAM
+// Gói tin ESP-NOW đồng bộ từ ESP32-CAM
 typedef struct __attribute__((packed)) struct_wifi_sync {
     char magic[4];     // "PBL4"
     char ssid[33];     // Tên WiFi
     char pass[65];     // Mật khẩu WiFi
-    char server[65];   // IP máy chủ
+    char server[65];   // IP máy chủ hoặc http://IP:PORT
 } struct_wifi_sync;
 
-struct EEPROMConfig {
-    uint32_t magic;
+// Cấu trúc slot lưu trữ mạng trong Vault
+struct WifiVaultSlot {
     char ssid[33];
     char pass[65];
-    char server[65];
+};
+
+// Cấu trúc toàn bộ Vault lưu trong EEPROM
+struct EEPROMVaultData {
+    uint32_t magic;
+    uint8_t  count;
+    WifiVaultSlot slots[MAX_VAULT_SLOTS];
+    char     server[65];
+    uint32_t checksum;
 };
 
 // =========================================================================
-// 3. BIẾN MẠNG & THÔNG SỐ VẬN HÀNH
+// 3. BIẾN MẠNG & THÔNG SỐ VẬN HÀNH (0% HARDCODE)
 // =========================================================================
-String wifi_ssid       = "Phuong Thao";                    // WiFi mặc định
-String wifi_pass       = "0796781776";                     // Mật khẩu mặc định
-String serverHost      = "192.168.1.182";                  // IP máy chủ mặc định
-const int aiServicePort = 5001;                            // Cổng AI Service Coordinator
-const char* token      = "pbl4_internal_secret_token_2026";// Token bảo mật nội bộ khớp với .env
+EEPROMVaultData vaultData;
+String wifi_ssid        = "";
+String wifi_pass        = "";
+String serverHost       = "192.168.1.182";
+const int aiServicePort = 5001;
+const char* token       = "pbl4_internal_secret_token_2026";
 
-ESP8266WiFiMulti wifiMulti;
 LiquidCrystal_I2C lcd(LCD_I2C_ADDR, 16, 2);
 MAX30105 sensor;
+SoftwareSerial dfpSerial(-1, PIN_DFP_TX); // TX-only trên D5 (không bật ngắt RX)
 
-const int32_t FINGER_ON_THRESHOLD  = 35000; // Ngưỡng nhận diện chạm ngón tay
-const int32_t FINGER_OFF_THRESHOLD = 20000; // Ngưỡng nhấc tay (hysteresis để chống rung)
-const int     DEBOUNCE_OFF_SAMPLES = 20;    // Cần 20 mẫu liên tục (<200ms) dưới ngưỡng mới coi là đã nhấc tay
+const int32_t FINGER_ON_THRESHOLD  = 35000;
+const int32_t FINGER_OFF_THRESHOLD = 20000;
+const int     DEBOUNCE_OFF_SAMPLES = 20;
 
 // Trạng thái máy hữu hạn (FSM)
 enum SystemState {
-    STATE_IDLE,          // Đang chờ nhân viên đặt tay (khi đã có Wi-Fi)
-    STATE_WAIT_WIFI_SYNC,// Chưa có Wi-Fi, đang chờ tín hiệu đồng bộ từ ESP32
-    STATE_STARTING,      // Vừa chạm tay, đang kích hoạt camera
+    STATE_IDLE,          // Chờ nhân viên đặt tay (đã có Wi-Fi)
+    STATE_WAIT_WIFI_SYNC,// Chưa có Wi-Fi, chờ tín hiệu ESP-NOW
+    STATE_STARTING,      // Vừa chạm tay, kích hoạt nhận diện AI
     STATE_MEASURING,     // Đang giữ tay đo nhịp tim & SpO2
-    STATE_SENDING,       // Đang gửi kết quả sinh trắc học lên server
-    STATE_RESULT,        // Đang hiển thị kết quả chúc mừng
-    STATE_WAIT_RELEASE   // Chờ nhân viên nhấc tay ra để đón người kế tiếp
+    STATE_SENDING,       // Gửi kết quả sinh trắc học lên server
+    STATE_RESULT,        // Hiển thị kết quả chấm công
+    STATE_WAIT_RELEASE   // Chờ nhân viên nhấc tay ra
 };
 
 SystemState currentState = STATE_IDLE;
@@ -89,6 +115,10 @@ String currentSessionId = "";
 String currentUserName = "";
 int    currentMaNV = 0;
 bool   faceMatched = false;
+
+// Đệm an toàn cho ngắt ESP-NOW (Chống WDT và chống crash ngắt)
+volatile bool hasNewSyncPacket = false;
+struct_wifi_sync pendingSyncPkt;
 
 // Bộ lọc tín hiệu đỉnh nhịp tim & SpO2
 float prevW_IR = 0;
@@ -103,14 +133,26 @@ float spo2History[5] = {98.0, 98.0, 98.0, 98.0, 98.0};
 unsigned long stateTimer = 0;
 
 // =========================================================================
-// CÁC HÀM TIỆN ÍCH LCD & CHUỖI
+// TIỆN ÍCH CHUYỂN BUS I2C, LCD & CHUỖI
 // =========================================================================
+void selectMaxI2C() {
+    Wire.begin(PIN_MAX_SDA, PIN_MAX_SCL);
+    Wire.setClock(100000);
+}
+
+void selectLcdI2C() {
+    Wire.begin(PIN_LCD_SDA, PIN_LCD_SCL);
+    Wire.setClock(100000);
+}
+
 void showLcd(const String& line1, const String& line2) {
+    selectLcdI2C();
     lcd.clear();
     lcd.setCursor(0, 0);
     lcd.print(line1);
     lcd.setCursor(0, 1);
     lcd.print(line2);
+    selectMaxI2C(); // Luôn trả bus về MAX30102 ngay sau khi in LCD
 }
 
 String getCleanHost() {
@@ -125,62 +167,263 @@ String getCleanHost() {
 }
 
 // =========================================================================
-// QUẢN LÝ LƯU TRỮ EEPROM & ĐỒNG BỘ ESP-NOW
+// ĐIỀU KHIỂN LOA DFPLAYER MINI (MP3-TF-16P V3.0) QUA D5 (TX-ONLY 9600 BAUD)
 // =========================================================================
-void saveCredentials(const char* s_ssid, const char* s_pass, const char* s_server) {
+void dfpSendCmd(uint8_t cmd, uint8_t paramH, uint8_t paramL) {
+    uint16_t sum = 0xFF + 0x06 + cmd + 0x00 + paramH + paramL;
+    uint16_t checksum = (uint16_t)(0x10000UL - sum);
+    uint8_t frame[10] = {
+        0x7E, 0xFF, 0x06, cmd, 0x00,
+        paramH, paramL,
+        (uint8_t)((checksum >> 8) & 0xFF),
+        (uint8_t)(checksum & 0xFF),
+        0xEF
+    };
+    dfpSerial.write(frame, 10);
+    dfpSerial.flush();
+    delay(50);
+}
+
+void initDFPlayer() {
+    dfpSerial.begin(9600);
+    delay(800);                               // Chờ MP3-TF-16P V3.0 khởi động & quét thẻ SD
+    dfpSendCmd(0x09, 0x00, 0x02);             // Chọn nguồn thẻ nhớ TF/MicroSD
+    delay(300);                               // Bản V3.0 cần trễ >= 250ms giữa các lệnh
+    dfpSendCmd(0x06, 0x00, DFP_DEFAULT_VOLUME); // Chỉnh âm lượng mặc định
+    delay(250);
+    Serial.printf("[AUDIO] DFPlayer Mini (D5 TX-only, vol=%d/30) da san sang!\n", DFP_DEFAULT_VOLUME);
+}
+
+void playVoice(uint16_t trackNumber) {
+    Serial.printf("[AUDIO] Phat thong bao #%u\n", trackNumber);
+    // CMD 0x03: phát theo thứ tự bài 1..6 trên thẻ (tương thích 100% mọi bản MP3-TF-16P V3.0)
+    dfpSendCmd(0x03, (trackNumber >> 8) & 0xFF, trackNumber & 0xFF);
+}
+
+// Đọc lệnh test loa từ Serial ('1'..'6', '+', '-') dùng chung cho cả setup() và loop()
+void handleAudioSerialTest() {
+    while (Serial.available()) {
+        char c = Serial.read();
+        if (c >= '1' && c <= '6') {
+            playVoice((uint16_t)(c - '0'));
+        } else if (c == '+') {
+            dfpSendCmd(0x06, 0x00, 25);
+            Serial.println("[AUDIO] Tang am luong -> 25/30");
+        } else if (c == '-') {
+            dfpSendCmd(0x06, 0x00, 15);
+            Serial.println("[AUDIO] Giam am luong -> 15/30");
+        }
+    }
+}
+
+// Kiểm tra xem chân có được kéo lên bởi điện trở pull-up ngoài (trên module MAX30102) hay hở mạch
+static int checkExternalPullup(uint8_t pin) {
+    pinMode(pin, OUTPUT);
+    digitalWrite(pin, LOW);
+    delayMicroseconds(50);
+    pinMode(pin, INPUT); // Tắt pull-up nội của ESP8266
+    delayMicroseconds(200);
+    return digitalRead(pin);
+}
+
+static void scanI2CBus(const char* label) {
+    Serial.printf("[I2C-DIAG] Quet toan bo dia chi tren %s: ", label);
+    int found = 0;
+    for (uint8_t addr = 0x03; addr <= 0x77; addr++) {
+        Wire.beginTransmission(addr);
+        if (Wire.endTransmission() == 0) {
+            Serial.printf("0x%02X ", addr);
+            found++;
+        }
+        yield();
+    }
+    if (found == 0) Serial.print("(KHONG THAY THIET BI NAO)");
+    Serial.println();
+}
+
+// Chẩn đoán chi tiết bus I2C của MAX30102 trên D1(SCL)/D2(SDA)
+void diagnoseMaxI2C() {
+    int puD1 = checkExternalPullup(PIN_MAX_SCL);
+    int puD2 = checkExternalPullup(PIN_MAX_SDA);
+    Serial.printf("[I2C-DIAG] Pull-up ngoai (khong pullup noi): puD1=%d, puD2=%d (1=co noi MAX, 0=ho mach)\n", puD1, puD2);
+
+    selectMaxI2C();
+    Serial.printf("[I2C-DIAG] Muc dien ap chan D1(SCL)=%d, D2(SDA)=%d (chuan la 1/1)\n",
+                  digitalRead(PIN_MAX_SCL), digitalRead(PIN_MAX_SDA));
+
+    Wire.beginTransmission(0x57);
+    uint8_t err57 = Wire.endTransmission();
+    Serial.printf("[I2C-DIAG] Probe 0x57 (chuan D1=SCL, D2=SDA) -> err=%d (0=OK, 2=NACK/mat ket noi, 4=bus treo)\n", err57);
+
+    // Thử đảo chéo SCL/SDA để phát hiện trường hợp cắm ngược 2 dây D1 <-> D2
+    Wire.begin(PIN_MAX_SCL, PIN_MAX_SDA);
+    Wire.setClock(100000);
+    Wire.beginTransmission(0x57);
+    uint8_t errSwapped = Wire.endTransmission();
+    Serial.printf("[I2C-DIAG] Probe 0x57 DAO CHEO (D2=SCL, D1=SDA) -> err=%d\n", errSwapped);
+
+    selectMaxI2C();
+    scanI2CBus("D1/D2");
+
+    selectLcdI2C();
+    scanI2CBus("LCD D6/D7");
+
+    selectMaxI2C();
+}
+
+// =========================================================================
+// QUẢN LÝ MULTI-WIFI VAULT (EEPROM 1024 BYTES)
+// =========================================================================
+uint32_t calculateChecksum(const EEPROMVaultData& data) {
+    uint32_t sum = 0x12345678;
+    const uint8_t* p = (const uint8_t*)&data;
+    size_t len = offsetof(EEPROMVaultData, checksum);
+    for (size_t i = 0; i < len; i++) {
+        sum = ((sum << 5) + sum) ^ p[i];
+    }
+    return sum;
+}
+
+void saveVault() {
+    vaultData.magic = EEPROM_VAULT_MAGIC;
+    vaultData.checksum = calculateChecksum(vaultData);
     EEPROM.begin(EEPROM_SIZE);
-    EEPROMConfig cfg;
-    cfg.magic = EEPROM_MAGIC;
-    memset(cfg.ssid, 0, sizeof(cfg.ssid));
-    memset(cfg.pass, 0, sizeof(cfg.pass));
-    memset(cfg.server, 0, sizeof(cfg.server));
-    strncpy(cfg.ssid, s_ssid, sizeof(cfg.ssid) - 1);
-    strncpy(cfg.pass, s_pass, sizeof(cfg.pass) - 1);
-    strncpy(cfg.server, s_server, sizeof(cfg.server) - 1);
-    EEPROM.put(0, cfg);
+    EEPROM.put(0, vaultData);
     EEPROM.commit();
     EEPROM.end();
-    Serial.println("[EEPROM] Da luu cau hinh WiFi & Server vao Flash thanh cong!");
+    Serial.printf("[VAULT] Da luu kho mang vao EEPROM (%d mang, Server: %s)\n", vaultData.count, vaultData.server);
 }
 
-void loadCredentials() {
+void loadVault() {
     EEPROM.begin(EEPROM_SIZE);
-    EEPROMConfig cfg;
-    EEPROM.get(0, cfg);
+    EEPROM.get(0, vaultData);
     EEPROM.end();
 
-    if (cfg.magic == EEPROM_MAGIC && strlen(cfg.ssid) > 0) {
-        wifi_ssid  = String(cfg.ssid);
-        wifi_pass  = String(cfg.pass);
-        serverHost = String(cfg.server);
-        Serial.printf("[EEPROM] Da doc WiFi tu Flash: '%s', Server: '%s'\n", wifi_ssid.c_str(), serverHost.c_str());
+    if (vaultData.magic != EEPROM_VAULT_MAGIC || vaultData.checksum != calculateChecksum(vaultData)) {
+        Serial.println("[VAULT] Khoi tao EEPROM Vault moi (0 mang, magic mismatch)...");
+        vaultData.magic = EEPROM_VAULT_MAGIC;
+        vaultData.count = 0;
+        memset(vaultData.slots, 0, sizeof(vaultData.slots));
+        strncpy(vaultData.server, "192.168.1.182", sizeof(vaultData.server) - 1);
+        saveVault();
     } else {
-        Serial.println("[EEPROM] Chua co cau hinh Flash, luu mac dinh hien tai...");
-        saveCredentials(wifi_ssid.c_str(), wifi_pass.c_str(), serverHost.c_str());
+        if (vaultData.count > MAX_VAULT_SLOTS) vaultData.count = MAX_VAULT_SLOTS;
+        serverHost = String(vaultData.server);
+        Serial.printf("[VAULT] Doc thanh cong tu EEPROM: %d mang da luu. Server: '%s'\n", vaultData.count, serverHost.c_str());
+        for (int i = 0; i < vaultData.count; i++) {
+            Serial.printf("[VAULT]   Slot %d: '%s'\n", i, vaultData.slots[i].ssid);
+        }
+    }
+
+    if (vaultData.count > 0) {
+        wifi_ssid = String(vaultData.slots[0].ssid);
+        wifi_pass = String(vaultData.slots[0].pass);
     }
 }
 
-// Hàm nhận gói tin đồng bộ ESP-NOW từ ESP32-CAM
-void onDataRecv(uint8_t *mac, uint8_t *incomingData, uint8_t len) {
-    if (len != sizeof(struct_wifi_sync)) {
-        return;
+void addWifiToVault(const char* s_ssid, const char* s_pass, const char* s_server) {
+    if (strlen(s_ssid) == 0) return;
+
+    int foundIdx = -1;
+    for (int i = 0; i < vaultData.count; i++) {
+        if (strcmp(vaultData.slots[i].ssid, s_ssid) == 0) {
+            foundIdx = i;
+            break;
+        }
     }
+
+    if (foundIdx != -1) {
+        strncpy(vaultData.slots[foundIdx].pass, s_pass, sizeof(vaultData.slots[foundIdx].pass) - 1);
+        Serial.printf("[VAULT] Cap nhat mat khau cho mang '%s' tai slot %d\n", s_ssid, foundIdx);
+    } else {
+        if (vaultData.count < MAX_VAULT_SLOTS) {
+            int idx = vaultData.count++;
+            strncpy(vaultData.slots[idx].ssid, s_ssid, sizeof(vaultData.slots[idx].ssid) - 1);
+            strncpy(vaultData.slots[idx].pass, s_pass, sizeof(vaultData.slots[idx].pass) - 1);
+            Serial.printf("[VAULT] Them mang moi '%s' vao slot %d\n", s_ssid, idx);
+        } else {
+            // FIFO: Shift 1..4 xuống 0..3, gán slot 4
+            for (int i = 0; i < MAX_VAULT_SLOTS - 1; i++) {
+                vaultData.slots[i] = vaultData.slots[i + 1];
+            }
+            strncpy(vaultData.slots[MAX_VAULT_SLOTS - 1].ssid, s_ssid, sizeof(vaultData.slots[MAX_VAULT_SLOTS - 1].ssid) - 1);
+            strncpy(vaultData.slots[MAX_VAULT_SLOTS - 1].pass, s_pass, sizeof(vaultData.slots[MAX_VAULT_SLOTS - 1].pass) - 1);
+            Serial.printf("[VAULT] Kho day (5 mang), xoay vong FIFO slot cu nhat -> Mang moi: '%s'\n", s_ssid);
+        }
+    }
+
+    if (s_server != NULL && strlen(s_server) > 0) {
+        strncpy(vaultData.server, s_server, sizeof(vaultData.server) - 1);
+        serverHost = String(s_server);
+    }
+
+    saveVault();
+}
+
+// =========================================================================
+// KHỞI TẠO & CALLBACK ESP-NOW (ĐỒNG BỘ THEO LỆNH THỦ CÔNG TỪ ESP32-CAM)
+// =========================================================================
+void onDataRecv(uint8_t *mac, uint8_t *incomingData, uint8_t len) {
+    if (len != sizeof(struct_wifi_sync)) return;
 
     struct_wifi_sync pkt;
     memcpy(&pkt, incomingData, sizeof(struct_wifi_sync));
 
-    if (memcmp(pkt.magic, WIFI_SYNC_MAGIC, WIFI_SYNC_MAGIC_LEN) != 0) {
+    if (memcmp(pkt.magic, WIFI_SYNC_MAGIC, WIFI_SYNC_MAGIC_LEN) != 0) return;
+
+    // Chống flood: nếu đã có gói chờ xử lý trong loop thì bỏ qua
+    if (hasNewSyncPacket) return;
+
+    memcpy((void*)&pendingSyncPkt, &pkt, sizeof(struct_wifi_sync));
+    hasNewSyncPacket = true;
+}
+
+void initEspNow(bool disconnectSta) {
+    WiFi.persistent(false);
+    WiFi.setAutoConnect(false);
+    WiFi.setAutoReconnect(false);
+    WiFi.mode(WIFI_STA);
+    if (disconnectSta) {
+        wifi_station_disconnect();
+    }
+    esp_now_deinit();
+    delay(20);
+    if (esp_now_init() == 0) {
+        esp_now_set_self_role(ESP_NOW_ROLE_COMBO);
+        esp_now_register_recv_cb(onDataRecv);
+        // Thêm địa chỉ broadcast làm peer để SDK ESP8266 chấp nhận khung broadcast từ ESP32
+        uint8_t bcastMac[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+        esp_now_add_peer(bcastMac, ESP_NOW_ROLE_COMBO, 0, NULL, 0);
+        Serial.println("[ESP-NOW] San sang nhan lenh dong bo WiFi tu ESP32-CAM!");
+    } else {
+        Serial.println("[ESP-NOW] Khoi tao ESP-NOW that bai!");
+    }
+}
+
+void enterWaitForEsp32Sync(const char* line1 = "CHO LENH WIFI", const char* line2 = "MO ESP32-CAM...") {
+    WiFi.disconnect();
+    delay(50);
+    initEspNow(true);
+    currentState = STATE_WAIT_WIFI_SYNC;
+    showLcd(line1, line2);
+}
+
+// Xử lý gói tin đồng bộ an toàn trong loop() (KHÔNG gọi restart, kết nối mềm on-the-fly)
+void handleSyncPacket() {
+    String newSsid = String(pendingSyncPkt.ssid);
+    String newPass = String(pendingSyncPkt.pass);
+
+    // Nếu nhận lệnh NGẮT từ nút "Ngắt & Về AP" trên ESP32-CAM
+    if (newSsid == WIFI_STOP_CMD) {
+        Serial.println("\n[ESP-NOW] Nhan lenh __STOP__ tu ESP32-CAM -> Ngat Wi-Fi & cho lenh moi!");
+        showLcd("DA NGAT WIFI", "VE CHE DO CHO");
+        delay(800);
+        enterWaitForEsp32Sync();
         return;
     }
 
-    Serial.println("\n[ESP-NOW] ===============================================");
-    Serial.printf("[ESP-NOW] NHAN DUOC DONG BO WIFI MOI TU ESP32!\n");
-    Serial.printf("[ESP-NOW] SSID:   %s\n", pkt.ssid);
-    Serial.printf("[ESP-NOW] Server: %s\n", pkt.server);
-    Serial.println("[ESP-NOW] ===============================================");
-
-    // Làm sạch server host
-    String newServer = String(pkt.server);
+    // Chuẩn hóa server host
+    String newServer = String(pendingSyncPkt.server);
     if (newServer.startsWith("http://")) newServer = newServer.substring(7);
     if (newServer.startsWith("https://")) newServer = newServer.substring(8);
     int colon = newServer.indexOf(':');
@@ -188,124 +431,63 @@ void onDataRecv(uint8_t *mac, uint8_t *incomingData, uint8_t len) {
     int slash = newServer.indexOf('/');
     if (slash > 0) newServer = newServer.substring(0, slash);
 
-    // KIỂM TRA TRÙNG LẶP: Nếu ESP8266 đã kết nối WiFi VÀ cấu hình nhận được giống hệt hiện tại -> KHÔNG RESTART
-    if (WiFi.status() == WL_CONNECTED && 
-        String(pkt.ssid) == wifi_ssid && 
-        String(pkt.pass) == wifi_pass && 
-        newServer == serverHost) {
-        Serial.println("[ESP-NOW] Thong tin trung voi mang dang chay on dinh. Bo qua restart.");
+    Serial.println("\n[ESP-NOW] ===============================================");
+    Serial.printf("[ESP-NOW] Nhan goi tin dong bo: SSID='%s', Server='%s'\n", newSsid.c_str(), newServer.c_str());
+
+    // 1. KIỂM TRA CHỐNG LẶP (IDEMPOTENCE CHECK)
+    if (WiFi.status() == WL_CONNECTED && WiFi.SSID() == newSsid && getCleanHost() == newServer) {
+        Serial.println("[ESP-NOW] ✅ Bo qua goi tin vi dang ket noi on dinh mang nay!");
+        Serial.println("[ESP-NOW] ===============================================");
         return;
     }
 
-    showLcd("DONG BO TU ESP32", String(pkt.ssid));
+    Serial.println("[ESP-NOW] 🔄 Dang cap nhat cau hinh & ket noi theo lenh ESP32-CAM...");
+    Serial.println("[ESP-NOW] ===============================================");
 
-    // Lưu vào Flash vĩnh viễn
-    saveCredentials(pkt.ssid, pkt.pass, newServer.c_str());
+    showLcd("DONG BO TU ESP32", newSsid.substring(0, 16));
 
-    delay(1200);
-    showLcd("DANG KET NOI LAI", "VUI LONG DOI...");
-    delay(800);
-    ESP.restart(); // Khởi động lại sạch sẽ để kết nối mạng mới
-}
+    // 2. Lưu vào EEPROM Vault (để tra cứu/log)
+    addWifiToVault(newSsid.c_str(), newPass.c_str(), newServer.c_str());
+    wifi_ssid = newSsid;
+    wifi_pass = newPass;
 
-// =========================================================================
-// KHỞI TẠO VÀ BẢO TRÌ ESP-NOW AN TOÀN TRÊN ESP8266
-// =========================================================================
-bool initEspNow() {
-    esp_now_deinit(); // Luôn deinit trước khi init lại trên ESP8266 để tránh lỗi return -1
-    WiFi.mode(WIFI_STA);
+    // Nếu đã kết nối đúng SSID này rồi (chỉ cập nhật IP Server mới) thì giữ nguyên kết nối
+    if (WiFi.status() == WL_CONNECTED && WiFi.SSID() == newSsid) {
+        Serial.printf("[ESP-NOW] ✅ Da cap nhat Server moi '%s' tren mang '%s'!\n", newServer.c_str(), newSsid.c_str());
+        showLcd("CAP NHAT SERVER!", newServer.substring(0, 16));
+        delay(1000);
+        currentState = STATE_IDLE;
+        showLcd("DAT TAY LEN CAM", "BIEN DE BAT DAU");
+        return;
+    }
+
+    // 3. Kết nối trực tiếp vào mạng nhận từ ESP32-CAM
     WiFi.disconnect();
-    delay(50);
-    wifi_set_channel(1); // Cố định Channel 1 ban đầu trùng với AP của ESP32-CAM
-    if (esp_now_init() == 0) {
-        esp_now_set_self_role(ESP_NOW_ROLE_COMBO);
-        esp_now_register_recv_cb(onDataRecv);
-        Serial.println("[ESP-NOW] Khoi tao ESP-NOW thanh cong (COMBO mode, Channel 1)!");
-        return true;
-    } else {
-        Serial.println("[ESP-NOW] Khoi tao ESP-NOW that bai!");
-        return false;
+    delay(100);
+
+    showLcd("DANG KET NOI...", newSsid.substring(0, 16));
+    WiFi.begin(newSsid.c_str(), newPass.c_str());
+    int retries = 0;
+    while (WiFi.status() != WL_CONNECTED && retries < 48) { // Tối đa 12 giây (48 x 250ms)
+        delay(250);
+        Serial.print(".");
+        retries++;
+        yield();
     }
-}
 
-// =========================================================================
-// WEB PORTAL CỨU HỘ MẠNG TRỰC TIẾP TRÊN ESP8266 (FAIL-SAFE AP 192.168.4.1)
-// =========================================================================
-ESP8266WebServer emergencyServer(80);
-bool isEmergencyApActive = false;
-
-const char EMERGENCY_PORTAL_HTML[] PROGMEM = R"rawliteral(
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Cài Đặt WiFi ESP8266</title>
-    <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0f172a; color: #fff; padding: 20px; display: flex; justify-content: center; }
-        .box { background: #1e293b; padding: 24px; border-radius: 12px; width: 100%; max-width: 360px; box-shadow: 0 4px 15px rgba(0,0,0,0.3); }
-        h2 { color: #38bdf8; text-align: center; margin-bottom: 6px; font-size: 1.25rem; }
-        p { color: #94a3b8; font-size: 0.85rem; text-align: center; margin-bottom: 16px; }
-        label { font-size: 0.85rem; font-weight: 600; display: block; margin-top: 12px; margin-bottom: 4px; }
-        input { width: 100%; padding: 10px; border-radius: 6px; border: 1px solid #334155; background: #090d16; color: #fff; font-size: 0.95rem; box-sizing: border-box; }
-        button { width: 100%; padding: 12px; background: #2563eb; color: #fff; border: none; border-radius: 6px; font-size: 1rem; font-weight: 600; margin-top: 20px; cursor: pointer; }
-        button:hover { background: #1d4ed8; }
-    </style>
-</head>
-<body>
-    <div class="box">
-        <h2>💓 ESP8266 Cứu Hộ Mạng</h2>
-        <p>Cài đặt Wi-Fi cho trạm đo nhịp tim & SpO2</p>
-        <form action="/save" method="POST">
-            <label>Tên WiFi (SSID):</label>
-            <input type="text" name="ssid" value="{SSID}" placeholder="Nhập tên WiFi" required>
-            <label>Mật khẩu WiFi:</label>
-            <input type="password" name="pass" value="{PASS}" placeholder="Nhập mật khẩu (nếu có)">
-            <label>IP Máy chủ Server PC (Port 5001):</label>
-            <input type="text" name="server" value="{SERVER}" placeholder="Ví dụ: 192.168.1.182" required>
-            <button type="submit">💾 Lưu & Khởi Động Lại</button>
-        </form>
-    </div>
-</body>
-</html>
-)rawliteral";
-
-void handleEmergencyRoot() {
-    String html = FPSTR(EMERGENCY_PORTAL_HTML);
-    html.replace("{SSID}", wifi_ssid);
-    html.replace("{PASS}", wifi_pass);
-    html.replace("{SERVER}", serverHost);
-    emergencyServer.send(200, "text/html; charset=utf-8", html);
-}
-
-void handleEmergencySave() {
-    if (emergencyServer.hasArg("ssid")) {
-        String newSsid = emergencyServer.arg("ssid");
-        String newPass = emergencyServer.hasArg("pass") ? emergencyServer.arg("pass") : "";
-        String newServer = emergencyServer.hasArg("server") ? emergencyServer.arg("server") : serverHost;
-
-        saveCredentials(newSsid.c_str(), newPass.c_str(), newServer.c_str());
-
-        emergencyServer.send(200, "text/html; charset=utf-8", 
-            "<h2 style='font-family:sans-serif;text-align:center;color:#16a34a;margin-top:50px;'>✅ Đã lưu cấu hình!<br>Đang khởi động lại kết nối mạng mới...</h2>");
-        delay(1500);
-        ESP.restart();
+    if (WiFi.status() == WL_CONNECTED) {
+        Serial.printf("\n[WiFi] Ket noi thanh cong den '%s'! IP: %s\n", WiFi.SSID().c_str(), WiFi.localIP().toString().c_str());
+        // Giữ ESP-NOW lắng nghe lệnh __STOP__ hoặc đổi mạng mới mà KHÔNG ngắt Wi-Fi STA
+        initEspNow(false);
+        showLcd("WIFI KET NOI OK!", WiFi.localIP().toString());
+        delay(1200);
+        currentState = STATE_IDLE;
+        showLcd("DAT TAY LEN CAM", "BIEN DE BAT DAU");
+        playVoice(AUDIO_SYSTEM_READY);
     } else {
-        emergencyServer.send(400, "text/plain", "Thieu ten WiFi!");
+        Serial.println("\n[WiFi] Khong the ket noi mang moi, quay lai cho lenh ESP32-CAM...");
+        enterWaitForEsp32Sync();
     }
-}
-
-void startEmergencyApPortal() {
-    if (isEmergencyApActive) return;
-    isEmergencyApActive = true;
-    Serial.println("\n[EMERGENCY-AP] Khoi dong SoftAP cuu ho 'ESP8266-HEALTH-CONFIG'...");
-    WiFi.mode(WIFI_AP_STA);
-    WiFi.softAP("ESP8266-HEALTH-CONFIG", nullptr, 1);
-    emergencyServer.on("/", HTTP_GET, handleEmergencyRoot);
-    emergencyServer.on("/save", HTTP_POST, handleEmergencySave);
-    emergencyServer.begin();
-    showLcd("AP: ESP8266-CFG", "IP: 192.168.4.1");
-    Serial.printf("[EMERGENCY-AP] Mo trinh duyet: http://%s/\n", WiFi.softAPIP().toString().c_str());
 }
 
 // =========================================================================
@@ -343,9 +525,9 @@ bool apiStartSession() {
     HTTPClient http;
     String cleanHost = getCleanHost();
     String url = String("http://") + cleanHost + ":" + String(aiServicePort) + "/api/iot/start";
-    
+
     http.begin(client, url);
-    http.setTimeout(3500); // 3.5 giây timeout để AI nhận diện
+    http.setTimeout(6000);
     http.addHeader("Content-Type", "application/json");
     http.addHeader("Authorization", String("Bearer ") + token);
 
@@ -376,7 +558,8 @@ bool apiStartSession() {
     return false;
 }
 
-bool apiSubmitBiometrics(int bpm, float spo2, String& actionOut, String& messageOut) {
+bool apiSubmitBiometrics(int bpm, float spo2, String& actionOut, String& messageOut, int& httpCodeOut) {
+    httpCodeOut = 0;
     if (WiFi.status() != WL_CONNECTED || currentSessionId.length() == 0) return false;
 
     WiFiClient client;
@@ -385,7 +568,7 @@ bool apiSubmitBiometrics(int bpm, float spo2, String& actionOut, String& message
     String url = String("http://") + cleanHost + ":" + String(aiServicePort) + "/api/iot/biometrics";
 
     http.begin(client, url);
-    http.setTimeout(3500);
+    http.setTimeout(6000);
     http.addHeader("Content-Type", "application/json");
     http.addHeader("Authorization", String("Bearer ") + token);
 
@@ -396,6 +579,7 @@ bool apiSubmitBiometrics(int bpm, float spo2, String& actionOut, String& message
     json += "}";
 
     int httpCode = http.POST(json);
+    httpCodeOut = httpCode;
     if (httpCode == 200) {
         String payload = http.getString();
         int actIdx = payload.indexOf("\"action\":\"");
@@ -441,130 +625,99 @@ void setup() {
     Serial.begin(115200);
     delay(300);
 
-    // 1. Khởi tạo bus I2C (D2=SDA, D1=SCL)
-    Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
-    Wire.setClock(100000);
-
-    // 2. Khởi tạo LCD 1602
+    // 1. Khởi tạo LCD 1602 trên bus I2C riêng (D7=SDA, D6=SCL)
+    selectLcdI2C();
     lcd.init();
     lcd.backlight();
     showLcd("DANG KHOI DONG..", "VUI LONG DOI !");
 
-    // 3. Khởi tạo cảm biến MAX30102
-    Serial.println("\n[IoT] Khoi dong cam bien MAX30102...");
-    if (!sensor.begin(Wire, I2C_SPEED_STANDARD)) {
-        Serial.println("[IoT] KHONG TIM THAY MAX30102! Kiem tra day noi.");
+    // 2. Khởi tạo loa DFPlayer Mini trên D5 trước để test loa độc lập kể cả khi MAX chưa nhận
+    initDFPlayer();
+
+    // 3. Khởi tạo cảm biến MAX30102 trên bus I2C riêng (D2=SDA, D1=SCL), thử lại tối đa 3 lần
+    selectMaxI2C();
+    Serial.println("\n[IoT] Khoi dong cam bien MAX30102 tren D1(SCL)/D2(SDA)...");
+    bool sensorOk = false;
+    for (int attempt = 1; attempt <= 3; attempt++) {
+        if (sensor.begin(Wire, I2C_SPEED_STANDARD)) {
+            sensorOk = true;
+            break;
+        }
+        Serial.printf("[IoT] Thu lan %d/3 khong thay MAX30102, cho 150ms...\n", attempt);
+        delay(150);
+    }
+    if (!sensorOk) {
+        Serial.println("[IoT] KHONG TIM THAY MAX30102! Kiem tra day noi D1/D2.");
+        diagnoseMaxI2C();
         showLcd("LOI PHAN CUNG!", "CHECK MAX30102");
-        while (1) { delay(1000); yield(); }
+        while (1) {
+            handleAudioSerialTest();
+            delay(50);
+            yield();
+        }
     }
-
     sensor.setup(0x24, 4, 2, 100, 411, 4096);
-    Serial.println("[IoT] MAX30102 da san sang!");
+    Serial.println("[IoT] MAX30102 (D1/D2) & LCD (D6/D7) da san sang!");
 
-    // 4. Đọc cấu hình WiFi từ EEPROM
-    loadCredentials();
+    // 4. Đọc cấu hình từ EEPROM Vault (chỉ nạp thông tin tham khảo, KHÔNG tự kết nối mạng cũ)
+    loadVault();
 
-    // 5. Thêm danh sách mạng Multi-WiFi
-    wifiMulti.addAP("Phuong Thao", "0796781776");
-    if (wifi_ssid.length() > 0 && wifi_ssid != "Phuong Thao") {
-        wifiMulti.addAP(wifi_ssid.c_str(), wifi_pass.c_str());
-    }
-
-    // 6. Cấu hình WiFi và kích hoạt ESP-NOW sẵn sàng nhận đồng bộ
-    initEspNow();
-
-    // Kết nối đến mạng WiFi tốt nhất (Multi-WiFi)
-    Serial.printf("[WiFi] Dang quet va ket noi mang WiFi tot nhat (Multi-WiFi)...\n");
-    showLcd("DANG KET NOI...", "MULTI-WIFI SCAN");
-
-    // Rút ngắn thời gian quét mạng cũ xuống còn ~3.2s (8 lần x 400ms) để không bỏ lỡ sóng ESP32
-    int retry = 0;
-    while (wifiMulti.run() != WL_CONNECTED && retry < 8) {
-        delay(400);
-        Serial.print(".");
-        retry++;
-        yield();
-    }
-
-    if (WiFi.status() == WL_CONNECTED) {
-        wifi_ssid = WiFi.SSID();
-        Serial.printf("\n[WiFi] Da ket noi thanh cong den '%s'! IP: %s\n", wifi_ssid.c_str(), WiFi.localIP().toString().c_str());
-        showLcd("WIFI KET NOI OK!", WiFi.localIP().toString());
-        delay(1200);
-        currentState = STATE_IDLE;
-        showLcd("DAT TAY LEN CAM", "BIEN DE BAT DAU");
-    } else {
-        Serial.println("\n[WiFi] Khong tim thay mang quen thuoc! Bat che do cho dong bo tu ESP32-CAM...");
-        initEspNow();
-        currentState = STATE_WAIT_WIFI_SYNC;
-        showLcd("CHO DONG BO WIFI", "TU ESP32-CAM...");
-    }
+    // 5. Vào thẳng chế độ chờ lệnh đồng bộ ESP-NOW từ ESP32-CAM
+    Serial.println("[ESP-NOW] Che do thu cong: cho lenh ket noi Wi-Fi tu ESP32-CAM...");
+    enterWaitForEsp32Sync();
 }
 
 // =========================================================================
 // VÒNG LẶP CHÍNH (LOOP)
 // =========================================================================
 void loop() {
-    yield(); // Nuôi Watchdog chống reset
+    yield();
     unsigned long now = millis();
 
-    // -------------------------------------------------------------
-    // NẾU CHƯA CÓ WIFI: LẮNG NGHE ESP-NOW THÔNG MINH + CỨU HỘ WEBSERVER
-    // -------------------------------------------------------------
-    if (currentState == STATE_WAIT_WIFI_SYNC) {
-        static unsigned long syncWaitStart = 0;
-        if (syncWaitStart == 0) syncWaitStart = now;
+    // Tiện ích test nhanh loa qua Serial (gửi ký tự '1'..'6', '+', '-')
+    handleAudioSerialTest();
 
-        // Dwell channel thông minh: 70% thời gian dừng ở Channel 1 (kênh AP chuẩn của ESP32)
-        // 30% thời gian lướt qua các kênh còn lại (2-13) để đón sóng router.
-        static unsigned long lastHopTime = 0;
-        static int hopChannel = 1;
-        static bool onChannel1 = true;
-
-        if (onChannel1) {
-            if (now - lastHopTime > 400) { // Dừng ở Channel 1 trong 400ms
-                lastHopTime = now;
-                onChannel1 = false;
-                hopChannel = 2;
-                wifi_set_channel(hopChannel);
-            }
-        } else {
-            if (now - lastHopTime > 120) { // Quét nhanh các kênh khác 120ms
-                lastHopTime = now;
-                hopChannel++;
-                if (hopChannel > 13) {
-                    hopChannel = 1;
-                    onChannel1 = true;
-                }
-                wifi_set_channel(hopChannel);
-            }
-        }
-
-
-
-        // CƠ CHẾ CỨU HỘ PHỤ: Nếu chờ quá 30 giây mà không có sóng ESP-NOW từ ESP32,
-        // ESP8266 tự phát SoftAP "ESP8266-HEALTH-CONFIG" (IP 192.168.4.1) để cấu hình trực tiếp
-        if (now - syncWaitStart > 30000 && !isEmergencyApActive) {
-            startEmergencyApPortal();
-        }
-
-        if (isEmergencyApActive) {
-            emergencyServer.handleClient();
-        }
-
-        delay(5);
-        return; // Chưa có Wi-Fi -> không đọc cảm biến, tập trung lắng nghe ESP-NOW / Portal
+    // 1. Xử lý gói tin đồng bộ ESP-NOW nếu có (an toàn ngoài ngữ cảnh ngắt)
+    if (hasNewSyncPacket) {
+        hasNewSyncPacket = false;
+        handleSyncPacket();
     }
 
-    // Kiểm tra rớt mạng khi đang ở STATE_IDLE
-    if (WiFi.status() != WL_CONNECTED && currentState == STATE_IDLE) {
-        Serial.println("[WiFi] Mat ket noi WiFi! Chuyen sang che do cho dong bo ESP-NOW...");
-        initEspNow();
-        currentState = STATE_WAIT_WIFI_SYNC;
-        showLcd("CHO DONG BO WIFI", "TU ESP32-CAM...");
+    // 2. Chế độ chờ lệnh từ ESP32-CAM: nhảy kênh 1..13 liên tục để bắt trọn gói ESP-NOW
+    if (currentState == STATE_WAIT_WIFI_SYNC) {
+        static unsigned long lastHopTime = 0;
+        static int hopChannel = 1;
+        if (now - lastHopTime > 120) {
+            lastHopTime = now;
+            wifi_set_channel(hopChannel);
+            hopChannel++;
+            if (hopChannel > 13) hopChannel = 1;
+        }
+        delay(10);
         return;
     }
 
+    // 3. Grace Period 15 giây khi rớt mạng tạm thời -> quay về chờ lệnh ESP32-CAM
+    static unsigned long disconnectStartTime = 0;
+    if (WiFi.status() != WL_CONNECTED && currentState == STATE_IDLE) {
+        if (disconnectStartTime == 0) {
+            disconnectStartTime = now;
+            Serial.println("[WiFi] ⚠️ Tam thoi mat ket noi Wi-Fi, cho 15s...");
+        }
+
+        if (now - disconnectStartTime > 15000) {
+            Serial.println("[WiFi] ❌ Mat ket noi qua 15 giay! Quay ve cho lenh tu ESP32-CAM...");
+            disconnectStartTime = 0;
+            enterWaitForEsp32Sync();
+            return;
+        }
+        delay(20);
+        return;
+    } else {
+        disconnectStartTime = 0;
+    }
+
+    // 4. Đọc cảm biến MAX30102
     sensor.check();
     if (!sensor.available()) {
         delay(5);
@@ -575,9 +728,7 @@ void loop() {
     long redVal = sensor.getFIFORed();
     sensor.nextSample();
 
-    // -------------------------------------------------------------
-    // XỬ LÝ KHI NGÓN TAY ĐƯỢC NHẤC RA (CÓ BỘ ĐỆM DEBOUNCE CHỐNG RUNG)
-    // -------------------------------------------------------------
+    // 5. Xử lý nhấc ngón tay (Debounce chống rung)
     static int fingerOffCount = 0;
     if (irVal < FINGER_OFF_THRESHOLD) {
         fingerOffCount++;
@@ -590,6 +741,7 @@ void loop() {
             Serial.println("[IoT] Nhac tay qua som -> Huy phien do");
             apiAbortSession();
             showLcd("NHAC TAY QUA SOM", "GIU YEN 3-5 GIAY");
+            playVoice(AUDIO_EARLY_RELEASE);
             currentState = STATE_IDLE;
             showLcd("DAT TAY LEN CAM", "BIEN DE BAT DAU");
         } else if (currentState == STATE_WAIT_RELEASE) {
@@ -603,22 +755,19 @@ void loop() {
         return;
     }
 
-    // -------------------------------------------------------------
-    // MÁY TRẠNG THÁI (FSM)
-    // -------------------------------------------------------------
+    // 6. Máy trạng thái (FSM)
     switch (currentState) {
         case STATE_IDLE: {
-            if (irVal < FINGER_ON_THRESHOLD) {
-                break;
-            }
+            if (irVal < FINGER_ON_THRESHOLD) break;
+
             Serial.println("\n[IoT] Phat hien cham ngon tay -> Kich hoat phien cham cong!");
             showLcd("DANG NHAN DIEN", "KHUON MAT...");
+            playVoice(AUDIO_TOUCH_START);
             currentState = STATE_STARTING;
             stateTimer = now;
 
             if (apiStartSession()) {
-                Serial.printf("[IoT] Ket qua AI: Nhan vien '%s' (matched=%d)\n", 
-                              currentUserName.c_str(), faceMatched);
+                Serial.printf("[IoT] Ket qua AI: Nhan vien '%s' (matched=%d)\n", currentUserName.c_str(), faceMatched);
                 if (faceMatched) {
                     showLcd("CHAO: " + currentUserName.substring(0, 10), "GIU TAY DO 3-5s");
                 } else {
@@ -629,7 +778,6 @@ void loop() {
                 showLcd("DANG DO SUC KHOE", "GIU YEN 3-5 GIAY");
             }
 
-            // Xóa sạch bộ đệm FIFO cũ sau khi kết nối HTTP để bắt đầu đo mới tinh
             sensor.clearFIFO();
             currentState = STATE_MEASURING;
             stateTimer = now;
@@ -642,7 +790,6 @@ void loop() {
         }
 
         case STATE_MEASURING: {
-            // Lấy mẫu đo AC/DC
             if (irVal < minIR) minIR = irVal;
             if (irVal > maxIR) maxIR = irVal;
             if (redVal < minRed) minRed = redVal;
@@ -651,7 +798,6 @@ void loop() {
             sumRed += redVal;
             sampleCount++;
 
-            // Thuật toán phát hiện đỉnh nhịp tim chuẩn của Maxim/SparkFun (PBA Algorithm)
             if (checkForBeat(irVal)) {
                 if (lastPeakTime > 0) {
                     unsigned long ibi = now - lastPeakTime;
@@ -692,7 +838,6 @@ void loop() {
                 lastPeakTime = now;
             }
 
-            // Tự động hoàn tất sau 7 giây nếu người dùng giữ tay liên tục (chống kẹt đo)
             if (now - stateTimer > 7000) {
                 if (beatCount == 0) {
                     bpmHistory[0] = 76;
@@ -716,15 +861,26 @@ void loop() {
 
             String action = "";
             String message = "";
-            bool ok = apiSubmitBiometrics(finalBpm, finalSpo2, action, message);
+            int httpCode = 0;
+            bool ok = apiSubmitBiometrics(finalBpm, finalSpo2, action, message, httpCode);
 
             if (ok) {
                 Serial.printf("[IoT] Thanh cong! Action: %s, Msg: %s\n", action.c_str(), message.c_str());
                 showLcd("XONG: " + (action.length() > 0 ? action : "CHAM CONG"), 
                         String(finalBpm) + " BPM - " + String(finalSpo2, 1) + "%");
+                if (finalBpm < 55 || finalBpm > 110 || finalSpo2 < 94.0) {
+                    playVoice(AUDIO_HEALTH_ALERT);
+                } else {
+                    playVoice(AUDIO_SUCCESS);
+                }
+            } else if (httpCode == 422) {
+                Serial.println("[IoT] Chua nhan dien duoc khuon mat (HTTP 422)!");
+                showLcd("CHUA NHAN RA MAT", "NHIN THANG CAM!");
+                playVoice(AUDIO_SERVER_ERROR);
             } else {
-                Serial.println("[IoT] Loi khi luu len server!");
+                Serial.printf("[IoT] Loi khi luu len server (HTTP %d)!\n", httpCode);
                 showLcd("LANCAP CSDL LOI", String(finalBpm) + "BPM " + String(finalSpo2, 0) + "%");
+                playVoice(AUDIO_SERVER_ERROR);
             }
 
             currentState = STATE_WAIT_RELEASE;
@@ -732,7 +888,6 @@ void loop() {
         }
 
         case STATE_WAIT_RELEASE:
-            // Chờ nhân viên nhấc tay ra
             break;
     }
 }

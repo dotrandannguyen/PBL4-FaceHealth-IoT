@@ -249,6 +249,17 @@ final class FaceEnrollmentController
             $result = $this->ai->inspectEnrollmentImage($jpeg, $pose);
             $ready = !empty($result['success']) && !empty($result['pose_ok']);
             $stability = EnrollmentCaptureState::observeSnapshot($state, $sequence, $ready);
+            $state['current_pose_observation'] = [
+                'yaw' => is_numeric($result['yaw'] ?? null) && is_finite((float)$result['yaw']) ? (float)$result['yaw'] : null,
+                'pitch' => is_numeric($result['pitch'] ?? null) && is_finite((float)$result['pitch']) ? (float)$result['pitch'] : null,
+                'pose_ok' => $ready,
+                'expected_pose' => $pose,
+                'detected_pose' => (string)($result['current_pose'] ?? 'unknown'),
+                'instruction' => (string)($result['instruction'] ?? ''),
+                'quality_ok' => array_key_exists('quality_ok', $result) ? (bool)$result['quality_ok'] : null,
+                'quality_instruction' => (string)($result['quality_instruction'] ?? ''),
+                'updated_at' => time(),
+            ];
             $_SESSION[self::SESSION_KEY][$employeeId] = $state;
             $payload = array_merge($result, $this->progressPayload($state, $pose), $stability, [
                 'ready' => $ready,
@@ -542,6 +553,24 @@ final class FaceEnrollmentController
             return;
         }
 
+        $approvedManualReview = null;
+        if (($_POST['confirm_duplicate_review'] ?? null) === '1') {
+            $previousCheck = $state['duplicate_check'] ?? null;
+            if (!is_array($previousCheck) || !FaceDuplicateChecker::isAdminReviewRequired($previousCheck)) {
+                $this->jsonResponse([
+                    'success' => false,
+                    'code' => 'DUPLICATE_REVIEW_EXPIRED',
+                    'message' => 'Kết quả so sánh đã hết hạn. Năm ảnh vẫn được giữ; hãy kiểm tra lại trước khi lưu.',
+                ], 409);
+                return;
+            }
+            $approvedManualReview = [
+                'reason' => (string)$previousCheck['reason'],
+                'candidate_id' => (int)$previousCheck['candidate_id'],
+                'similarity' => (float)$previousCheck['similarity'],
+            ];
+        }
+
         try {
             $saveContext = [];
             $demoUnverifiedConfirmed = ($_POST['confirm_demo_unverified'] ?? null) === '1';
@@ -550,7 +579,8 @@ final class FaceEnrollmentController
                 $state['samples'],
                 (string)($state['expected_revision'] ?? ''),
                 $saveContext,
-                $demoUnverifiedConfirmed
+                $demoUnverifiedConfirmed,
+                $approvedManualReview
             );
             // Independently reload the committed rows before releasing the pending
             // batch. The model also performs this check inside its transaction.
@@ -565,29 +595,6 @@ final class FaceEnrollmentController
                 return;
             }
             $deviceId = (int)($state['device_id'] ?? 0);
-            if (is_string($state['ai_session_id'] ?? null)) {
-                try {
-                    $closed = $this->ai->closeEnrollmentSession((string)$state['ai_session_id']);
-                    if (empty($closed['success'])) {
-                        error_log('Smart Enrollment AI session did not close cleanly after save.');
-                        $cancelled = $this->ai->cancelEnrollmentSession((string)$state['ai_session_id']);
-                        if (empty($cancelled['success'])) {
-                            error_log('Smart Enrollment AI session release fallback was unsuccessful.');
-                        }
-                    }
-                } catch (Throwable $exception) {
-                    error_log('Smart Enrollment AI session close failed after save.');
-                    try {
-                        $cancelled = $this->ai->cancelEnrollmentSession((string)$state['ai_session_id']);
-                        if (empty($cancelled['success'])) {
-                            error_log('Smart Enrollment AI session release fallback was unsuccessful.');
-                        }
-                    } catch (Throwable $releaseException) {
-                        error_log('Smart Enrollment AI session release fallback failed after save.');
-                    }
-                }
-            }
-            unset($_SESSION[self::SESSION_KEY][$employeeId]);
             $galleryUpdated = false;
             try {
                 // Push the committed PHP gallery to AI. A pull here would make
@@ -600,6 +607,54 @@ final class FaceEnrollmentController
                 error_log('Face enrollment gallery push failed after save: ' . $exception->getMessage());
                 $galleryUpdated = false;
             }
+            if (!$galleryUpdated) {
+                $_SESSION[self::SESSION_KEY][$employeeId] = $state;
+                $this->jsonResponse([
+                    'success' => false,
+                    'code' => 'GALLERY_SYNC_FAILED',
+                    'saved_to_database' => true,
+                    'gallery_updated' => false,
+                    'retryable' => true,
+                    'duplicate_check' => $saveContext['duplicate_check'] ?? null,
+                    'message' => '5 mẫu đã được lưu vào database, nhưng AI chưa nhận gallery mới. Năm ảnh vẫn được giữ; bấm lưu lại để thử đồng bộ, không tạo thêm mẫu trùng.',
+                ], 503);
+                return;
+            }
+
+            $sessionClosed = true;
+            if (is_string($state['ai_session_id'] ?? null)) {
+                try {
+                    $closed = $this->ai->closeEnrollmentSession((string)$state['ai_session_id']);
+                    $sessionClosed = !empty($closed['success']);
+                    if (!$sessionClosed) {
+                        $cancelled = $this->ai->cancelEnrollmentSession((string)$state['ai_session_id']);
+                        $sessionClosed = !empty($cancelled['success']);
+                    }
+                } catch (Throwable $exception) {
+                    error_log('Smart Enrollment AI session close failed after gallery sync.');
+                    try {
+                        $cancelled = $this->ai->cancelEnrollmentSession((string)$state['ai_session_id']);
+                        $sessionClosed = !empty($cancelled['success']);
+                    } catch (Throwable $releaseException) {
+                        $sessionClosed = false;
+                    }
+                }
+            }
+            if (!$sessionClosed) {
+                $_SESSION[self::SESSION_KEY][$employeeId] = $state;
+                $this->jsonResponse([
+                    'success' => false,
+                    'code' => 'AI_SESSION_CLOSE_FAILED',
+                    'saved_to_database' => true,
+                    'gallery_updated' => true,
+                    'retryable' => true,
+                    'duplicate_check' => $saveContext['duplicate_check'] ?? null,
+                    'message' => '5 mẫu đã lưu và gallery đã đồng bộ, nhưng phiên đăng ký AI chưa đóng được. Năm ảnh vẫn được giữ để thử lại.',
+                ], 503);
+                return;
+            }
+
+            unset($_SESSION[self::SESSION_KEY][$employeeId]);
             $this->rememberDeviceEnrollmentNotice(
                 $deviceId,
                 'COMPLETED',
@@ -621,6 +676,7 @@ final class FaceEnrollmentController
                 'saved' => count($ids),
                 'gallery_updated' => $galleryUpdated,
                 'demo_duplicate_check_skipped' => $demoUnchecked,
+                'manual_duplicate_review_confirmed' => !empty($saveContext['admin_duplicate_review_confirmed']),
                 'duplicate_check_status' => $duplicateResult['status'] ?? null,
                 'duplicate_check_reason' => $demoUnchecked ? $demoReason : null,
                 'message' => $demoUnchecked
@@ -631,31 +687,58 @@ final class FaceEnrollmentController
                         : 'Đã lưu đủ 5 mẫu trong DEMO LOCAL nhưng gallery AI1 chưa đồng bộ. '
                             . 'Chống trùng chưa được kiểm tra (' . $demoReason . ').')
                     : ($galleryUpdated
-                        ? 'Đã lưu đủ 5 mẫu khuôn mặt.'
+                        ? (!empty($saveContext['admin_duplicate_review_confirmed'])
+                            ? 'Đã lưu đủ 5 mẫu sau khi Admin kiểm tra kết quả so sánh và xác nhận.'
+                            : 'Đã lưu đủ 5 mẫu khuôn mặt.')
                         : 'Đã lưu đủ 5 mẫu, nhưng gallery AI1 chưa đồng bộ. Nhận diện sẽ bị tạm chặn cho đến khi đồng bộ thành công.'),
             ]);
         } catch (FaceDuplicateCheckException $exception) {
             $check = $exception->checkResult();
             $_SESSION[self::SESSION_KEY][$employeeId]['duplicate_check'] = $check;
             $deviceId = (int)($state['device_id'] ?? 0);
-            $this->rememberDeviceEnrollmentNotice(
-                $deviceId,
-                'FAILED',
-                'Không thể hoàn tất đăng ký. Vui lòng liên hệ quản trị viên.'
-            );
+            $isAdminReview = FaceDuplicateChecker::isAdminReviewRequired($check);
+            if (!$isAdminReview) {
+                $this->rememberDeviceEnrollmentNotice(
+                    $deviceId,
+                    'FAILED',
+                    'Không thể hoàn tất đăng ký. Vui lòng liên hệ quản trị viên.'
+                );
+            }
             $candidateId = (int)($check['candidate_id'] ?? 0);
             $candidateCode = $candidateId > 0 ? 'NV' . str_pad((string)$candidateId, 3, '0', STR_PAD_LEFT) : '';
-            $message = ($check['status'] ?? '') === 'SUSPECTED_DUPLICATE' && $candidateCode !== ''
-                ? 'Phát hiện khuôn mặt có khả năng trùng với nhân viên ' . $candidateCode
-                    . '. Vui lòng kiểm tra trước khi đăng ký.'
-                : 'Chưa thể kiểm tra trùng khuôn mặt. Vui lòng thử lại.';
+            $similarity = is_numeric($check['similarity'] ?? null)
+                ? number_format((float)$check['similarity'], 4, '.', '')
+                : null;
+            if ($isAdminReview && $candidateCode !== '') {
+                $message = 'AI đã so sánh với gallery. Mẫu gần nhất là ' . $candidateCode
+                    . (($check['candidate_name'] ?? '') !== '' ? ' · ' . $check['candidate_name'] : '')
+                    . ($similarity !== null ? ' (cosine ' . $similarity . ', không phải xác suất).' : '.')
+                    . ' Chưa có ngưỡng chuẩn; Admin hãy kiểm tra hồ sơ đối chiếu rồi xác nhận. Năm ảnh vẫn được giữ.';
+            } elseif (($check['status'] ?? '') === 'SUSPECTED_DUPLICATE' && $candidateCode !== '') {
+                if (($check['code'] ?? '') === 'OBSERVED_DUPLICATE_HARD_BLOCK') {
+                    $message = 'Khuôn mặt nghi trùng với ' . $candidateCode
+                        . ($similarity !== null ? '; cosine ' . $similarity : '')
+                        . '. Đã chạm mốc chặn trùng; không thể Admin xác nhận để lưu sang mã nhân viên khác.';
+                } else {
+                    $message = 'Phát hiện khuôn mặt có khả năng trùng với nhân viên ' . $candidateCode
+                        . '. Vui lòng kiểm tra trước khi đăng ký.';
+                }
+            } else {
+                $message = match ((string)($check['reason'] ?? '')) {
+                    'MODEL_MISMATCH' => 'Cấu hình kiểm tra trùng chưa khớp với model Fine-tuned. Năm ảnh vẫn được giữ; chưa lưu để tránh bỏ sót người trùng.',
+                    'CALIBRATION_REPORT_MISSING' => 'Chưa có báo cáo hiệu chuẩn chống trùng riêng cho model Fine-tuned. Năm ảnh vẫn được giữ; chưa lưu để tránh bỏ sót người trùng.',
+                    'CALIBRATION_REPORT_INVALID', 'CALIBRATION_CONFIG_MISMATCH' => 'Báo cáo hiệu chuẩn chống trùng không hợp lệ hoặc không khớp model. Năm ảnh vẫn được giữ.',
+                    'CALIBRATION_DATA_INSUFFICIENT' => 'Chưa đủ dữ liệu để hiệu chuẩn kiểm tra trùng cho model Fine-tuned. Năm ảnh vẫn được giữ.',
+                    default => 'Chưa thể kiểm tra trùng khuôn mặt an toàn. Năm ảnh vẫn được giữ; vui lòng thử lại sau khi hệ thống được hiệu chuẩn.',
+                };
+            }
             $this->jsonResponse([
                 'success' => false,
                 'code' => 'DUPLICATE_FACE_CHECK',
                 'duplicate_check' => $check,
                 'demo_duplicate_bypass_enabled' => FaceDuplicateChecker::isLocalDemoBypassEnabled(),
                 'message' => $message,
-            ], ($check['status'] ?? '') === 'SUSPECTED_DUPLICATE' ? 409 : 503);
+            ], ($isAdminReview || ($check['status'] ?? '') === 'SUSPECTED_DUPLICATE') ? 409 : 503);
         } catch (FaceEnrollmentConflict $exception) {
             $deviceId = (int)($state['device_id'] ?? 0);
             $this->cancelAiSession($state);
@@ -825,6 +908,8 @@ final class FaceEnrollmentController
             $reason = (string)($state['status_reason'] ?? '');
             $expectedPose = self::POSES[min($captured, count(self::POSES) - 1)] ?? null;
             $aiState = [];
+            $poseState = is_array($state['current_pose_observation'] ?? null)
+                ? $state['current_pose_observation'] : [];
             if (($state['mode'] ?? '') === 'AUTO') {
                 try {
                     $aiState = $this->ai->enrollmentSessionStatus((string)($state['ai_session_id'] ?? ''));
@@ -833,6 +918,7 @@ final class FaceEnrollmentController
                         $stateName = (string)($aiState['state'] ?? $stateName);
                         $expectedPose = $aiState['expected_pose'] ?? $expectedPose;
                         $reason = (string)($aiState['reason'] ?? $reason);
+                        $poseState = $aiState;
                     } else {
                         $stateName = 'OFFLINE';
                         $reason = 'Mất kết nối với AI1. Dữ liệu cũ vẫn được giữ nguyên.';
@@ -947,7 +1033,12 @@ final class FaceEnrollmentController
                 'mode' => (string)($state['mode'] ?? 'MANUAL'),
                 'employee_id' => (int)$employeeId,
                 'employee_name' => (string)($employee['HoTen'] ?? ''),
-                'expected_pose' => is_string($expectedPose) ? $expectedPose : null,
+                'expected_pose' => is_string($expectedPose) ? $expectedPose : ($poseState['expected_pose'] ?? null),
+                'yaw' => is_numeric($poseState['yaw'] ?? null) && is_finite((float)$poseState['yaw']) ? (float)$poseState['yaw'] : null,
+                'pitch' => is_numeric($poseState['pitch'] ?? null) && is_finite((float)$poseState['pitch']) ? (float)$poseState['pitch'] : null,
+                'pose_ok' => ($poseState['pose_ok'] ?? false) === true,
+                'quality_ok' => $poseState['quality_ok'] ?? null,
+                'quality_instruction' => (string)($poseState['quality_instruction'] ?? ''),
                 'captured' => max(0, min(count(self::POSES), $captured)),
                 'total' => count(self::POSES),
                 'stable_frame_count' => max(0, (int)($aiState['stable_count'] ?? $state['stable_frame_count'] ?? 0)),
@@ -1227,5 +1318,3 @@ final class FaceEnrollmentController
         exit;
     }
 }
-
-

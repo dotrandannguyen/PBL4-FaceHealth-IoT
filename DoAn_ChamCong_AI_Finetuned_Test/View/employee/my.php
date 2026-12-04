@@ -26,11 +26,13 @@ $myEmployeeCode = 'NV' . str_pad((string)$myEmployeeId, 3, '0', STR_PAD_LEFT);
                 <div><span>Giờ ra</span><strong><?= $checkOut ? $h((new DateTimeImmutable((string)$checkOut))->format('H:i:s')) : '--' ?></strong><small><?= $h($today['statuses']['exit']) ?></small></div>
                 <div><span>Trạng thái</span><strong><?= $h($today['summary']) ?></strong></div>
             </div>
+            <?php if (!empty($today['sessions'])): ?><div class="my-work-session-list" aria-label="Các phiên làm việc hôm nay"><?php foreach ($today['sessions'] as $session): ?><div class="my-work-session-row"><strong><?= $h($session['TenCa'] ?: 'Phiên làm việc') ?></strong><span><?= $h($session['GioVao'] ? (new DateTimeImmutable((string)$session['GioVao']))->format('H:i:s') : '--') ?>–<?= $h($session['GioRa'] ? (new DateTimeImmutable((string)$session['GioRa']))->format('H:i:s') : '--') ?></span><span><?= $h($session['TrangThaiVao']) ?> · <?= $h($session['TrangThaiRa']) ?></span><div class="work-session-timeline"><?php foreach ($session['Timeline'] as $item): ?><span class="<?= ($item['type'] ?? '') === 'TANG_CA' ? 'is-overtime' : ((($item['type'] ?? '') === 'BREAK') ? 'is-break' : '') ?>"><?= $h($item['name'] ?: 'Ca') ?> · <?= $h($item['start']->format('H:i')) ?>–<?= $h($item['end']->format('H:i')) ?></span><?php endforeach; ?></div></div><?php endforeach; ?></div><?php endif; ?>
             <?php if ($today['attendance'] !== null): ?>
                 <div class="my-today-evidence" aria-label="Ảnh chấm công hôm nay">
                     <div><span>Ảnh vào</span>
                         <?php
                         $evidenceAttendanceId = (int)$today['attendance']['MaCC'];
+                        $evidenceExtra = ($today['attendance']['EvidenceSource'] ?? '') === 'session' ? '&source=session' : '';
                         $evidenceAction = '/?action=my_attendance_image_in';
                         $evidenceKind = 'Ảnh vào';
                         $evidencePerson = (string)($profile['HoTen'] ?? '');
@@ -67,11 +69,11 @@ $myEmployeeCode = 'NV' . str_pad((string)$myEmployeeId, 3, '0', STR_PAD_LEFT);
                 <thead><tr><th>Ngày</th><th>Ca</th><th>Giờ vào</th><th>Ảnh vào</th><th>Giờ ra</th><th>Ảnh ra</th><th>Trạng thái vào</th><th>Trạng thái ra</th></tr></thead>
                 <tbody><?php if ($attendanceRows === []): ?><tr><td colspan="8"><div class="empty-state">Chưa có lịch sử chấm công phù hợp.</div></td></tr><?php else: foreach ($attendanceRows as $row): ?>
                     <tr>
-                        <td><?= $row['GioVao'] ? $h((new DateTimeImmutable((string)$row['GioVao']))->format('Y-m-d')) : '--' ?></td>
-                        <td><?= $h($row['TenCa'] ?? '--') ?></td>
+                        <td><?= $h($row['Ngay'] ?? ($row['GioVao'] ? (new DateTimeImmutable((string)$row['GioVao']))->format('Y-m-d') : '--')) ?></td>
+                        <td><?= $h($row['TenCa'] ?? '--') ?><?php if (!empty($row['Timeline'])): ?><div class="work-session-timeline"><?php foreach ($row['Timeline'] as $item): ?><span class="<?= ($item['type'] ?? '') === 'TANG_CA' ? 'is-overtime' : ((($item['type'] ?? '') === 'BREAK') ? 'is-break' : '') ?>"><?= $h($item['name'] ?: 'Ca') ?> · <?= $h($item['start']->format('H:i')) ?>–<?= $h($item['end']->format('H:i')) ?></span><?php endforeach; ?></div><?php endif; ?></td>
                         <td><?= $row['GioVao'] ? $h((new DateTimeImmutable((string)$row['GioVao']))->format('H:i:s')) : '--' ?></td>
                         <td class="evidence-cell"><?php
-                            $evidenceAttendanceId = (int)$row['MaCC']; $evidenceAction = '/?action=my_attendance_image_in'; $evidenceKind = 'Ảnh vào';
+                            $evidenceAttendanceId = (int)($row['MaCC'] ?? 0); $evidenceExtra = ($row['EvidenceSource'] ?? '') === 'session' ? '&source=session' : ''; $evidenceAction = '/?action=my_attendance_image_in'; $evidenceKind = 'Ảnh vào';
                             $evidencePerson = (string)($profile['HoTen'] ?? ''); $evidenceCode = $myEmployeeCode;
                             $evidenceTime = !empty($row['GioVao']) ? (new DateTimeImmutable((string)$row['GioVao']))->format('d/m/Y H:i:s') : '';
                             if ((int)$row['HasImageIn'] === 1) require __DIR__ . '/../partials/evidence_thumbnail.php'; else echo '<span class="evidence-empty">--</span>';

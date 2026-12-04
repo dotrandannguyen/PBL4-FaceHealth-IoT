@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../Database/Database.php';
+require_once __DIR__ . '/WorkSessionDAO.php';
 
 final class AttendanceDAO
 {
@@ -81,8 +82,9 @@ final class AttendanceDAO
         $connection = $this->connection ?? Database::getConnection();
         [$filter, $params] = $this->employeeFilters($employeeId, $keyword, 'NV');
         $activeEmployee = Database::activeEmployeePredicate('NV', $connection);
+        $anomalyOrder = $this->anomalyOrderExpression();
         $filter .= ' AND ' . $activeEmployee;
-        $filter .= $this->statusFilter($status);
+        $filter .= $this->statusFilter($status, true);
         $start = $date . ' 00:00:00';
         $end = (new DateTimeImmutable($date))->modify('+1 day')->format('Y-m-d') . ' 00:00:00';
         $sql = <<<SQL
@@ -111,7 +113,7 @@ final class AttendanceDAO
                 LIMIT 1
             )
             WHERE 1 = 1 {$filter}
-            ORDER BY NV.MaNV
+            ORDER BY {$anomalyOrder} DESC, NV.MaNV
             SQL;
         $params += [
             'work_date' => $date,
@@ -133,7 +135,7 @@ final class AttendanceDAO
         [$filter, $params] = $this->employeeFilters($employeeId, $keyword, 'NV');
         $activeEmployee = Database::activeEmployeePredicate('NV', $connection);
         $filter .= ' AND ' . $activeEmployee;
-        $filter .= $this->statusFilter($status);
+        $filter .= $this->statusFilter($status, true);
         $start = $date . ' 00:00:00';
         $end = (new DateTimeImmutable($date))->modify('+1 day')->format('Y-m-d') . ' 00:00:00';
         $params += [
@@ -176,6 +178,7 @@ final class AttendanceDAO
         $connection = $this->connection ?? Database::getConnection();
         [$filter, $params] = $this->attendanceFilters($employeeId, $keyword);
         $activeEmployee = Database::activeEmployeePredicate('NV', $connection);
+        $anomalyOrder = $this->anomalyOrderExpression();
         $filter .= $this->statusFilter($status);
         $endExclusive = (new DateTimeImmutable($toDate))->modify('+1 day')->format('Y-m-d') . ' 00:00:00';
         $sql = <<<SQL
@@ -199,7 +202,7 @@ final class AttendanceDAO
                 AND CC.GioVao < :to_date
                 AND {$activeEmployee}
                 {$filter}
-            ORDER BY CC.GioVao DESC, CC.MaCC DESC
+            ORDER BY {$anomalyOrder} DESC, CC.GioVao DESC, CC.MaCC DESC
             SQL;
         $params += [
             'from_date' => $fromDate . ' 00:00:00',
@@ -241,8 +244,9 @@ final class AttendanceDAO
     }
 
     /** Lấy blob ảnh vào/ra; loại không hợp lệ hoặc ảnh NULL trả null. */
-    public function findEvidence(int $attendanceId, string $type): ?string
+    public function findEvidence(int $attendanceId, string $type, bool $sessionLedger = false): ?string
     {
+        if($sessionLedger)return (new WorkSessionDAO($this->connection ?? Database::getConnection()))->findSessionEvidence($attendanceId,$type);
         $column = match ($type) {
             'in' => 'AnhVao',
             'out' => 'AnhRa',
@@ -293,6 +297,30 @@ final class AttendanceDAO
         return $shift === false ? null : $shift;
     }
 
+    /** Find the attendance row belonging to a scheduled shift, including overnight punches after midnight and legacy same-date anomalies. */
+    public function findRecordForShift(int $employeeId, int $shiftId, string $shiftDate, string $shiftStart, string $shiftEnd): ?array
+    {
+        $connection = $this->connection ?? Database::getConnection();
+        $lockSuffix = $connection->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+        $statement = $connection->prepare(<<<'SQL'
+            SELECT MaCC, GioVao, GioRa, MaCa
+            FROM ChamCong
+            WHERE MaNV = :employee_id AND MaCa = :shift_id
+              AND (DATE(GioVao) = :work_date OR (GioVao >= :shift_start AND GioVao < :shift_end))
+            ORDER BY GioVao DESC, MaCC DESC
+            LIMIT 1
+            SQL . $lockSuffix);
+        $statement->execute([
+            'employee_id' => $employeeId,
+            'shift_id' => $shiftId,
+            'work_date' => $shiftDate,
+            'shift_start' => $shiftStart,
+            'shift_end' => $shiftEnd,
+        ]);
+        $record = $statement->fetch();
+        return $record === false ? null : $record;
+    }
+
     public function findTodayRecord(int $employeeId, string $date): ?array
     {
         $connection = $this->connection ?? Database::getConnection();
@@ -322,10 +350,12 @@ final class AttendanceDAO
                    CLV.GioBatDau, CLV.GioKetThuc
             FROM ChamCong CC
             INNER JOIN PhanCaNhanVien PCN
-                ON PCN.MaNV = CC.MaNV AND PCN.MaCa = CC.MaCa AND PCN.NgayLamViec = DATE(CC.GioVao)
+                ON PCN.MaNV = CC.MaNV AND PCN.MaCa = CC.MaCa
             INNER JOIN CaLamViec CLV ON CLV.MaCa = CC.MaCa
             WHERE CC.MaNV = :employee_id
               AND PCN.NgayLamViec = :shift_date
+              AND CC.GioVao >= TIMESTAMP(PCN.NgayLamViec, CLV.GioBatDau)
+              AND CC.GioVao < TIMESTAMP(DATE_ADD(PCN.NgayLamViec, INTERVAL 1 DAY), CLV.GioKetThuc)
               AND CC.GioRa IS NULL
               AND CLV.GioKetThuc <= CLV.GioBatDau
             ORDER BY CC.GioVao DESC
@@ -404,24 +434,52 @@ final class AttendanceDAO
         return [$filters, $params];
     }
 
-    /** Filter the derived attendance state without applying it after pagination. */
-    private function statusFilter(?string $status): string
+    /** SQL expression matching AttendanceTimePolicy, including overnight and post-midnight punches. */
+    private function anomalyCondition(): string
     {
-        if ($status === null || $status === '') {
-            return '';
-        }
+        $early = max(0, min(180, (int)(getenv('ATTENDANCE_EARLY_CHECKIN_MINUTES') ?: 15)));
+        $latest = max(1, min(720, (int)(getenv('ATTENDANCE_LATEST_CHECKIN_MINUTES_AFTER_START') ?: 720)));
+        $start = 'TIME_TO_SEC(CLV.GioBatDau)';
+        $end = 'TIME_TO_SEC(CLV.GioKetThuc)';
+        $in = 'TIME_TO_SEC(TIME(CC.GioVao))';
+        return 'CLV.GioBatDau IS NULL OR CLV.GioKetThuc IS NULL OR ('
+            . 'CASE '
+            . "WHEN {$end} <= {$start} AND {$in} < {$end} THEN (86400 - {$start} + {$in}) > " . ($latest * 60) . ' '
+            . "WHEN {$in} < {$start} THEN ({$start} - {$in}) > " . ($early * 60) . ' '
+            . "WHEN {$end} > {$start} AND {$in} >= {$end} THEN 1 "
+            . "WHEN {$end} <= {$start} AND {$in} >= {$end} AND {$in} < {$start} THEN ({$start} - {$in}) > " . ($early * 60) . ' '
+            . "ELSE ({$in} - {$start}) > " . ($latest * 60) . ' END)';
+    }
 
+    private function anomalyOrderExpression(): string
+    {
+        return 'CASE WHEN CC.GioVao IS NOT NULL AND (' . $this->anomalyCondition() . ') THEN 1 ELSE 0 END';
+    }
+
+    /** Filter the derived attendance state in SQL so totals and pages agree. */
+    private function statusFilter(?string $status, bool $daily = false): string
+    {
+        if ($status === null || $status === '') return '';
+        $anomaly = $this->anomalyCondition();
+        $start = 'TIME_TO_SEC(CLV.GioBatDau)';
+        $end = 'TIME_TO_SEC(CLV.GioKetThuc)';
+        $in = 'TIME_TO_SEC(TIME(CC.GioVao))';
+        $out = 'TIME_TO_SEC(TIME(CC.GioRa))';
         return match ($status) {
-            'not_checked' => ' AND CC.GioVao IS NULL',
-            'on_time_in' => ' AND CC.GioVao IS NOT NULL AND (CLV.GioBatDau IS NULL'
-                . ' OR TIME(CC.GioVao) <= CLV.GioBatDau)',
-            'working' => ' AND CC.GioVao IS NOT NULL AND CC.GioRa IS NULL',
-            'late' => ' AND CC.GioVao IS NOT NULL AND CLV.GioBatDau IS NOT NULL'
-                . ' AND TIME(CC.GioVao) > CLV.GioBatDau',
-            'on_time_out' => ' AND CC.GioRa IS NOT NULL AND (CLV.GioKetThuc IS NULL'
-                . ' OR TIME(CC.GioRa) >= CLV.GioKetThuc)',
-            'early' => ' AND CC.GioRa IS NOT NULL AND CLV.GioKetThuc IS NOT NULL'
-                . ' AND TIME(CC.GioRa) < CLV.GioKetThuc',
+            'not_checked' => $daily
+                ? ' AND CC.GioVao IS NULL AND PCN.MaCa IS NOT NULL AND '
+                    . '(PCN.NgayLamViec < CURRENT_DATE OR (PCN.NgayLamViec = CURRENT_DATE AND CURRENT_TIME >= CLV.GioBatDau))'
+                : ' AND 1 = 0',
+            'anomalous' => ' AND CC.GioVao IS NOT NULL AND (' . $anomaly . ')',
+            'on_time_in' => ' AND CC.GioVao IS NOT NULL AND CLV.GioBatDau IS NOT NULL AND NOT (' . $anomaly . ')'
+                . ' AND NOT ((' . $end . ' <= ' . $start . ') AND (' . $in . ' < ' . $end . ')) AND ' . $in . ' <= ' . $start,
+            'working' => ' AND CC.GioVao IS NOT NULL AND CC.GioRa IS NULL AND NOT (' . $anomaly . ')',
+            'late' => ' AND CC.GioVao IS NOT NULL AND CLV.GioBatDau IS NOT NULL AND NOT (' . $anomaly . ')'
+                . ' AND (((' . $end . ' <= ' . $start . ') AND (' . $in . ' < ' . $end . ')) OR ' . $in . ' > ' . $start . ')',
+            'on_time_out' => ' AND CC.GioRa IS NOT NULL AND CLV.GioKetThuc IS NOT NULL AND NOT (' . $anomaly . ')'
+                . ' AND ' . $out . ' >= ' . $end,
+            'early' => ' AND CC.GioRa IS NOT NULL AND CLV.GioKetThuc IS NOT NULL AND NOT (' . $anomaly . ')'
+                . ' AND ' . $out . ' < ' . $end,
             'completed' => ' AND CC.GioVao IS NOT NULL AND CC.GioRa IS NOT NULL',
             default => throw new InvalidArgumentException('Invalid attendance status filter.'),
         };

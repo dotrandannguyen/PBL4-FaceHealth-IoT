@@ -106,7 +106,8 @@ def _face_sharpness(frame, bbox):
 
 def _enrollment_face_geometry(
         frame, outcome, observation_status, *,
-        frame_sequence=None, frame_timestamp=None, frame_age_ms=None):
+        frame_sequence=None, frame_timestamp=None, frame_age_ms=None,
+        yaw=None, pitch=None):
     """Expose only the backend-selected safe primary face to the Kiosk guide."""
     empty = {
         "face_bbox": None, "frame_width": 0, "frame_height": 0,
@@ -114,6 +115,7 @@ def _enrollment_face_geometry(
         "primary_face_safe": False, "detection_score": None,
         "primary_face_area_ratio": None,
         "primary_face_area_ratio_required": None,
+        "yaw": None, "pitch": None,
         "frame_sequence": frame_sequence,
         "frame_timestamp": frame_timestamp,
         "frame_age_ms": frame_age_ms,
@@ -138,6 +140,7 @@ def _enrollment_face_geometry(
         "detection_score": None,
         "primary_face_area_ratio": None,
         "primary_face_area_ratio_required": None,
+        "yaw": None, "pitch": None,
         "frame_sequence": frame_sequence,
         "frame_timestamp": frame_timestamp,
         "frame_age_ms": frame_age_ms,
@@ -193,6 +196,13 @@ def _enrollment_face_geometry(
         score = None
     result["face_bbox"] = [x1, y1, x2, y2]
     result["detection_score"] = score
+    for key, value in (("yaw", yaw), ("pitch", pitch)):
+        try:
+            angle = float(value)
+            if np.isfinite(angle):
+                result[key] = angle
+        except (TypeError, ValueError):
+            pass
     result["primary_face_safe"] = True
     return result
 
@@ -524,6 +534,8 @@ class AIRuntime:
                 "total": len(GUIDED_POSES),
                 "expected_pose": GUIDED_POSES[0],
                 "detected_pose": "unknown",
+                "yaw": None,
+                "pitch": None,
                 "stable_count": 0,
                 "stable_frames_required": GUIDED_POSE_STABLE_FRAMES,
                 "inference_fps": None,
@@ -575,6 +587,8 @@ class AIRuntime:
                 "total": len(GUIDED_POSES),
                 "expected_pose": GUIDED_POSES[0],
                 "detected_pose": "unknown",
+                "yaw": None,
+                "pitch": None,
                 "stable_count": 0,
                 "stable_frames_required": GUIDED_POSE_STABLE_FRAMES,
                 "inference_fps": None,
@@ -657,6 +671,9 @@ class AIRuntime:
             "total": int(record.get("total", len(GUIDED_POSES))),
             "expected_pose": record.get("expected_pose"),
             "detected_pose": record.get("detected_pose", "unknown"),
+            "yaw": record.get("yaw"),
+            "pitch": record.get("pitch"),
+            "pose_ok": record.get("observation_status") == "CAPTURE_READY",
             "stable_count": int(record.get("stable_count", 0)),
             "stable_frames_required": int(record.get(
                 "stable_frames_required", GUIDED_POSE_STABLE_FRAMES
@@ -858,6 +875,7 @@ class AIRuntime:
                     status,
                     frame_sequence=sequence, frame_timestamp=frame_timestamp,
                     frame_age_ms=frame_age_ms,
+                    yaw=observed.get("yaw"), pitch=observed.get("pitch"),
                 )
                 diagnostics = outcome.get("diagnostics") if isinstance(outcome, dict) else None
                 quality_code = str((diagnostics or {}).get("quality_code") or "")

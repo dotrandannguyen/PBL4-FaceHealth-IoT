@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../Service/AiClient.php';
 require_once __DIR__ . '/../Model/BO/DeviceIntegrationTestBO.php';
+require_once __DIR__ . '/../Model/BO/HealthBO.php';
 
 final class DeviceApiController
 {
@@ -24,6 +25,7 @@ final class DeviceApiController
     /** Receive one raw JPEG solely for ESP32-CAM connectivity testing. */
     public function cameraTestUpload(): void
     {
+        $this->requireDeviceToken();
         $image = $this->readValidatedJpeg();
 
         $directory = dirname(__DIR__) . '/storage/device_test';
@@ -63,6 +65,7 @@ final class DeviceApiController
     /** Send a device JPEG to the loopback AI recognition service without recording attendance. */
     public function faceTest(): void
     {
+        $this->requireDeviceToken();
         $image = $this->readValidatedJpeg();
 
         try {
@@ -107,9 +110,56 @@ final class DeviceApiController
         $this->jsonResponse(['ok' => true, 'recognized' => false, 'reason' => $reason]);
     }
 
-    /** Store one ESP8266/MAX30102 test reading only in the isolated integration-test table. */
+    /** Receive an authenticated operational ESP32/MAX30102 health reading. */
+    public function receiveHealthReading(): void
+    {
+        $this->requireDeviceToken();
+        if (!$this->isJsonContentType()) {
+            $this->jsonResponse(['ok' => false, 'code' => 'JSON_REQUIRED', 'message' => 'Content-Type phải là application/json.'], 415);
+        }
+        try {
+            $payload = json_decode((string)file_get_contents('php://input'), true, 16, JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            $this->jsonResponse(['ok' => false, 'code' => 'INVALID_JSON', 'message' => 'Dữ liệu gửi lên không phải JSON hợp lệ.'], 400);
+        }
+        if (!is_array($payload)) {
+            $this->jsonResponse(['ok' => false, 'code' => 'INVALID_PAYLOAD', 'message' => 'Dữ liệu phải là một đối tượng JSON.'], 400);
+        }
+
+        $employeeId = $this->positiveInteger($payload['ma_nv'] ?? $payload['MaNV'] ?? null);
+        $heartRate = $this->positiveInteger($payload['nhip_tim'] ?? $payload['NhipTim'] ?? null);
+        $spo2 = $this->decimalNumber($payload['spo2'] ?? $payload['SpO2'] ?? null);
+        if ($employeeId === null || $heartRate === null || $spo2 === null) {
+            $this->jsonResponse(['ok' => false, 'code' => 'INVALID_SENSOR_FIELDS', 'message' => 'Cần mã nhân viên, nhịp tim nguyên và SpO₂ dạng số.'], 422);
+        }
+
+        try {
+            Database::assertFineTunedCloneConnection();
+            $readingId = (new HealthBO())->recordDeviceReading($employeeId, $heartRate, $spo2);
+        } catch (DomainException $exception) {
+            $this->jsonResponse(['ok' => false, 'code' => 'EMPLOYEE_NOT_ACTIVE', 'message' => 'Không tìm thấy nhân viên đang làm việc.'], 404);
+        } catch (InvalidArgumentException $exception) {
+            $this->jsonResponse(['ok' => false, 'code' => 'SENSOR_VALUE_OUT_OF_RANGE', 'message' => $exception->getMessage()], 422);
+        } catch (Throwable $exception) {
+            error_log('Operational device health ingestion failed: ' . $exception->getMessage());
+            $this->jsonResponse(['ok' => false, 'code' => 'HEALTH_STORAGE_UNAVAILABLE', 'message' => 'Không lưu được dữ liệu sức khỏe.'], 503);
+        }
+
+        $this->jsonResponse([
+            'ok' => true,
+            'code' => 'HEALTH_READING_SAVED',
+            'ma_sk' => $readingId,
+            'ma_nv' => $employeeId,
+            'nhip_tim' => $heartRate,
+            'spo2' => $spo2,
+            'persisted' => true,
+        ], 201);
+    }
+
+    /** Store one synthetic ESP8266/MAX30102 test reading only in the isolated integration-test table. */
     public function healthTest(): void
     {
+        $this->requireDeviceToken();
         if (!$this->isJsonContentType()) {
             $this->jsonResponse(['ok' => false, 'message' => 'Content-Type must be application/json.'], 415);
         }
@@ -163,6 +213,7 @@ final class DeviceApiController
     /** Send the most recently received ESP32-CAM test image. */
     public function latestCameraTestImage(): void
     {
+        $this->requireDeviceToken();
         $files = glob(dirname(__DIR__) . '/storage/device_test/esp32cam_*.jpg') ?: [];
         $files = array_values(array_filter($files, 'is_file'));
         if ($files === []) {
@@ -187,6 +238,7 @@ final class DeviceApiController
     /** Send the newest camera-test JPEG stored in the integration-test database. */
     public function latestCameraTestImageFromDatabase(): void
     {
+        $this->requireDeviceToken();
         try {
             $record = (new DeviceIntegrationTestBO())->getLatestCamera();
         } catch (Throwable $exception) {
@@ -210,6 +262,7 @@ final class DeviceApiController
     /** Send one camera-test JPEG selected by its DeviceIntegrationTest primary key. */
     public function cameraTestImageById(): void
     {
+        $this->requireDeviceToken();
         $testId = $this->positiveInteger($_GET['id'] ?? null);
         if ($testId === null) {
             $this->jsonResponse(['ok' => false, 'message' => 'Invalid id'], 400);
@@ -238,6 +291,7 @@ final class DeviceApiController
     /** Return integration-test metadata only; image bytes are never placed in JSON. */
     public function integrationTestIndex(): void
     {
+        $this->requireDeviceToken();
         try {
             $records = (new DeviceIntegrationTestBO())->getLatestRecords();
         } catch (Throwable $exception) {
@@ -246,6 +300,23 @@ final class DeviceApiController
         }
 
         $this->jsonResponse($records);
+    }
+
+    /** Require a provisioned per-installation device secret for all private device APIs. */
+    private function requireDeviceToken(): void
+    {
+        $expected = trim((string)(getenv('DEVICE_API_TOKEN') ?: ''));
+        if (strlen($expected) < 32) {
+            $this->jsonResponse(['ok' => false, 'code' => 'DEVICE_API_NOT_CONFIGURED', 'message' => 'API thiết bị chưa được cấp thông tin xác thực.'], 503);
+        }
+        $provided = trim((string)($_SERVER['HTTP_X_DEVICE_TOKEN'] ?? ''));
+        if ($provided === '') {
+            $authorization = trim((string)($_SERVER['HTTP_AUTHORIZATION'] ?? ''));
+            if (preg_match('/^Bearer\s+(.+)$/i', $authorization, $matches)) $provided = trim($matches[1]);
+        }
+        if ($provided === '' || !hash_equals($expected, $provided)) {
+            $this->jsonResponse(['ok' => false, 'code' => 'DEVICE_AUTH_REQUIRED', 'message' => 'Thiết bị chưa được xác thực.'], 401);
+        }
     }
 
     private function isJpegContentType(): bool

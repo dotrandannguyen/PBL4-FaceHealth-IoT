@@ -15,17 +15,12 @@ foreach ($weekly as $day) {
     <?php if ($error !== null): ?><div class="notice notice--error" role="alert"><?= $h($error) ?></div><?php endif; ?>
     <section class="workspace dashboard-workspace" aria-label="Tổng quan chấm công">
         <div class="workspace-date"><time datetime="<?= $h($dashboard['date']) ?>"><?= $h($dateLabel) ?></time></div>
-        <div class="workspace-kpi-strip" aria-label="Chỉ số nhân sự hôm nay">
-            <div><span>Tổng nhân viên</span><strong><?= (int)$summary['total_employees'] ?></strong></div>
-            <div><span>Có phân ca</span><strong><?= (int)$summary['assigned_today'] ?></strong></div>
-            <div><span>Đã chấm công</span><strong><?= (int)$summary['checked_in'] ?></strong></div>
-            <div><span>Khuôn mặt</span><strong><?= (int)$summary['face_registered'] ?>/<?= (int)$summary['total_employees'] ?></strong></div>
-        </div>
-        <div class="workspace-status-strip" aria-label="Trạng thái chấm công">
-            <div><span>Đang làm</span><strong><?= (int)$summary['working'] ?></strong></div>
+        <div class="workspace-status-strip" aria-label="Thống kê chấm công">
+            <div><span>Được phân ca</span><strong><?= (int)$summary['assigned_today'] ?></strong></div>
+            <div><span>Đúng giờ</span><strong><?= (int)$summary['on_time'] ?></strong></div>
             <div><span>Đi trễ</span><strong><?= (int)$summary['late'] ?></strong></div>
             <div><span>Về sớm</span><strong><?= (int)$summary['early'] ?></strong></div>
-            <div><span>Chưa chấm</span><strong><?= (int)$summary['not_checked'] ?></strong></div>
+            <div><span>Thiếu lượt đã đến hạn</span><strong><?= (int)$summary['missing_due'] ?></strong></div>
         </div>
 
         <section class="workspace-section" aria-labelledby="today-attendance-title">
@@ -37,7 +32,7 @@ foreach ($weekly as $day) {
                     <tr>
                         <td><span class="employee-code">NV<?= str_pad((string)$employeeId, 3, '0', STR_PAD_LEFT) ?></span></td>
                         <td><?= $h($row['HoTen']) ?></td>
-                        <td><?= $h($row['TenCaDisplay']) ?><?php if ($row['ThoiGianCa'] !== '--'): ?><small class="dashboard-table-subtext"><?= $h($row['ThoiGianCa']) ?></small><?php endif; ?></td>
+                        <td><?= $h($row['TenCaDisplay']) ?><?php if (!empty($row['Timeline'])): ?><div class="work-session-timeline dashboard-session-timeline"><?php foreach ($row['Timeline'] as $item): ?><span class="<?= ($item['type'] ?? '') === 'TANG_CA' ? 'is-overtime' : ((($item['type'] ?? '') === 'BREAK') ? 'is-break' : '') ?>"><?= $h($item['name'] ?: (($item['type'] ?? '') === 'TANG_CA' ? 'Tăng ca' : 'Ca thường')) ?> · <?= $h($item['start']->format('H:i')) ?>–<?= $h($item['end']->format('H:i')) ?></span><?php endforeach; ?></div><?php elseif (($row['ThoiGianCa'] ?? '--') !== '--'): ?><small class="dashboard-table-subtext"><?= $h($row['ThoiGianCa']) ?></small><?php endif; ?></td>
                         <td class="dashboard-time"><?= $h($row['GioVaoDisplay']) ?></td><td class="dashboard-time"><?= $h($row['GioRaDisplay']) ?></td>
                         <td><span class="dashboard-badge"><?= $h($row['TrangThaiVao']) ?></span></td><td><span class="dashboard-badge"><?= $h($row['TrangThaiRa']) ?></span></td>
                     </tr>

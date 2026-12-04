@@ -45,9 +45,10 @@ class KioskAttendanceService
     public function recordFromRecognitionSession(
         string $recognitionSessionId,
         int $deviceId,
-        array &$session
+        array &$session,
+        string $intent = 'AUTO'
     ): array {
-        if (!preg_match('/^[a-f0-9]{32}$/D', $recognitionSessionId) || $deviceId < 1) {
+        if (!preg_match('/^[a-f0-9]{32}$/D', $recognitionSessionId) || $deviceId < 1 || $intent !== 'AUTO') {
             return ['state' => 'RETRY', 'message' => 'Yêu cầu chấm công không hợp lệ.'];
         }
 
@@ -109,7 +110,7 @@ class KioskAttendanceService
                 $this->rememberResult($recognitionSessionId, $outcome, $session);
                 return $outcome;
             }
-            $attendanceResult = ($this->recordAttendance)($employeeId, $deviceId, $evidenceJpeg);
+            $attendanceResult = ($this->recordAttendance)($employeeId, $deviceId, $evidenceJpeg, $intent);
         } catch (Throwable $exception) {
             error_log('Kiosk attendance processing failed: ' . $exception->getMessage());
             $outcome = [
@@ -123,7 +124,11 @@ class KioskAttendanceService
         }
 
         $action = (string)($attendanceResult['action'] ?? 'error');
-        if (($attendanceResult['status'] ?? null) === 'success' && $action === 'checkin') {
+        if (($attendanceResult['status'] ?? null) === 'success' && $action === 'active') {
+            $outcome = ['state' => 'ACTIVE_SESSION', 'message' => 'Phiên làm việc đang diễn ra. Hệ thống tự xác định lượt tiếp theo theo lịch ca.', 'employee_id' => $employeeId, 'employee_name' => (string)($recognized['ho_ten'] ?? '')];
+        } elseif (($attendanceResult['status'] ?? null) === 'success' && $action === 'waiting') {
+            $outcome = ['state' => 'WAITING_FOR_SHIFT', 'message' => 'Chưa đến thời điểm của ca tiếp theo.', 'employee_id' => $employeeId, 'employee_name' => (string)($recognized['ho_ten'] ?? '')];
+        } elseif (($attendanceResult['status'] ?? null) === 'success' && $action === 'checkin') {
             $outcome = $this->attendanceOutcome('SUCCESS', 'checkin', $recognized, $attendanceResult);
         } elseif (($attendanceResult['status'] ?? null) === 'success' && $action === 'checkout') {
             $outcome = $this->attendanceOutcome('SUCCESS', 'checkout', $recognized, $attendanceResult);

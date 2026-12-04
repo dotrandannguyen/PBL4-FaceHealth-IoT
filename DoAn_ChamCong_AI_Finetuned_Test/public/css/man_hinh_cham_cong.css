@@ -251,28 +251,23 @@ body {
 .terminal-camera-empty[hidden] { display: none; }
 
 .terminal-enrollment-banner {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    justify-content: space-between;
-    gap: 16px;
+    gap: 4px 24px;
     width: min(94vw, calc((100svh - 244px) * var(--frame-ratio, 1.333333)));
-    min-height: 56px;
-    padding: 8px 16px;
+    min-height: 112px;
+    padding: 14px 22px;
     border: 1px solid var(--terminal-line);
     background: var(--terminal-paper);
     color: var(--terminal-ink);
-    font-size: clamp(14px, 1.7vw, 19px);
 }
 
 .terminal-enrollment-banner[hidden] { display: none; }
-
-.terminal-enrollment-banner span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.terminal-enrollment-banner strong { flex: 0 0 auto; font-size: 18px; }
+.terminal-enrollment-copy { min-width: 0; }
+.terminal-enrollment-step { display: block; color: var(--terminal-muted); font-size: clamp(15px, 1.6vw, 23px); font-weight: 700; }
+.terminal-enrollment-instruction { margin: 4px 0 0; font-size: clamp(19px, 2vw, 30px); font-weight: 750; line-height: 1.16; }
+.terminal-enrollment-progress { flex: 0 0 auto; font-size: clamp(24px, 2.6vw, 40px); font-variant-numeric: tabular-nums; }
 
 .terminal-footer {
     display: grid;
@@ -392,8 +387,18 @@ body {
     }
     .terminal-enrollment-banner {
         width: min(96vw, calc((100svh - 260px) * var(--frame-ratio, 1.333333)));
-        min-height: 48px;
-        padding-inline: 10px;
-        font-size: 13px;
+        min-height: 86px;
+        padding: 10px 12px;
+        gap: 4px 10px;
     }
+    .terminal-enrollment-step { font-size: 14px; }
+    .terminal-enrollment-instruction { font-size: clamp(18px, 4.6vw, 23px); }
+    .terminal-enrollment-progress { font-size: 22px; }
+}
+
+@media (max-width: 520px) {
+    .terminal-enrollment-banner { min-height: 86px; padding: 10px 12px; gap: 4px 10px; }
+    .terminal-enrollment-step { font-size: 14px; }
+    .terminal-enrollment-instruction { font-size: clamp(18px, 4.6vw, 23px); }
+    .terminal-enrollment-progress { font-size: 22px; }
 }

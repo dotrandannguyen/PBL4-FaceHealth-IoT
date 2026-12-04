@@ -35,6 +35,8 @@ class SmartEnrollmentSessionTests(unittest.TestCase):
             "total": 5,
             "expected_pose": "right",
             "detected_pose": "right",
+            "yaw": -24.0,
+            "pitch": 2.5,
             "stable_count": 3,
             "stable_frames_required": 5,
             "observation_status": "STABILIZING",
@@ -52,6 +54,9 @@ class SmartEnrollmentSessionTests(unittest.TestCase):
         })
 
         self.assertEqual(summary["stable_count"], 3)
+        self.assertEqual(summary["yaw"], -24.0)
+        self.assertEqual(summary["pitch"], 2.5)
+        self.assertFalse(summary["pose_ok"])
         self.assertEqual(summary["stable_frames_required"], 5)
         self.assertEqual(summary["face_bbox"], [100.0, 80.0, 220.0, 240.0])
         self.assertEqual(summary["face_count"], 1)
@@ -74,18 +79,22 @@ class SmartEnrollmentSessionTests(unittest.TestCase):
         }
         geometry = ai_service._enrollment_face_geometry(
             frame, outcome, "STABILIZING", frame_sequence=12,
-            frame_timestamp=20.25, frame_age_ms=18.0,
+            frame_timestamp=20.25, frame_age_ms=18.0, yaw=-24.0, pitch=2.5,
         )
         self.assertEqual(geometry["face_bbox"], [100.0, 80.0, 220.0, 240.0])
         self.assertEqual(geometry["frame_width"], 640)
         self.assertEqual(geometry["frame_height"], 480)
         self.assertEqual(geometry["face_count"], 1)
         self.assertEqual(geometry["detection_score"], 0.91)
+        self.assertEqual(geometry["yaw"], -24.0)
+        self.assertEqual(geometry["pitch"], 2.5)
         self.assertEqual(geometry["frame_sequence"], 12)
         self.assertEqual(geometry["frame_timestamp"], 20.25)
         self.assertEqual(geometry["frame_age_ms"], 18.0)
         stale = ai_service._enrollment_face_geometry(frame, outcome, "STALE_FRAME")
         self.assertIsNone(stale["face_bbox"])
+        self.assertIsNone(stale["yaw"])
+        self.assertIsNone(stale["pitch"])
 
     def test_multiple_faces_only_draw_backend_selected_safe_primary(self):
         frame = ai_service.np.zeros((480, 640, 3), dtype=ai_service.np.uint8)

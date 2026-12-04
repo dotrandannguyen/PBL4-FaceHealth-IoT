@@ -176,10 +176,15 @@ final class FaceEmbeddingDAO
         array $samples,
         string $expectedRevision,
         ?array &$saveContext = null,
-        bool $demoUnverifiedConfirmed = false
+        bool $demoUnverifiedConfirmed = false,
+        ?array $approvedManualReview = null
     ): array
     {
-        $saveContext = ['demo_duplicate_check_skipped' => false, 'duplicate_check' => null];
+        $saveContext = [
+            'demo_duplicate_check_skipped' => false,
+            'admin_duplicate_review_confirmed' => false,
+            'duplicate_check' => null,
+        ];
         $samples = $this->validateSamples($samples);
         if (!preg_match('/^[a-f0-9]{64}$/D', $expectedRevision)) {
             throw new InvalidArgumentException('Enrollment gallery revision is invalid.');
@@ -232,7 +237,7 @@ final class FaceEmbeddingDAO
             $currentRows = $currentStatement->fetchAll();
             if ($this->matchesSamples($currentRows, $samples)) {
                 $this->requireDuplicateCheckOrLocalDemoBypass(
-                    $pdo, $employeeId, $samples, $saveContext, $demoUnverifiedConfirmed
+                    $pdo, $employeeId, $samples, $saveContext, $demoUnverifiedConfirmed, $approvedManualReview
                 );
                 $ids = array_map(static fn(array $row): int => (int)$row['MaEmbedding'], $currentRows);
                 $pdo->commit();
@@ -244,7 +249,7 @@ final class FaceEmbeddingDAO
             }
 
             $this->requireDuplicateCheckOrLocalDemoBypass(
-                $pdo, $employeeId, $samples, $saveContext, $demoUnverifiedConfirmed
+                $pdo, $employeeId, $samples, $saveContext, $demoUnverifiedConfirmed, $approvedManualReview
             );
 
             $delete = $pdo->prepare('DELETE FROM ' . $table . ' WHERE MaNV = :employee_id');
@@ -280,12 +285,28 @@ final class FaceEmbeddingDAO
         int $employeeId,
         array $samples,
         array &$saveContext,
-        bool $demoUnverifiedConfirmed
+        bool $demoUnverifiedConfirmed,
+        ?array $approvedManualReview
     ): void {
         $result = $this->checkDuplicateInsideTransaction($pdo, $employeeId, $samples);
         $saveContext['duplicate_check'] = $result;
         if (($result['status'] ?? null) === 'CLEAR') {
             return;
+        }
+        if (FaceDuplicateChecker::isAdminReviewRequired($result)) {
+            if ($approvedManualReview !== null
+                && FaceDuplicateChecker::reviewMatches($approvedManualReview, $result)) {
+                $saveContext['admin_duplicate_review_confirmed'] = true;
+                error_log(sprintf(
+                    'AI1_ENROLLMENT_ADMIN_REVIEW_CONFIRMED employee_id=%d candidate_id=%d cosine=%.8f reason=%s',
+                    $employeeId,
+                    (int)$result['candidate_id'],
+                    (float)$result['similarity'],
+                    (string)$result['reason']
+                ));
+                return;
+            }
+            throw new FaceDuplicateCheckException($result);
         }
         if ($demoUnverifiedConfirmed
             && FaceDuplicateChecker::isLocalDemoBypassEnabled()

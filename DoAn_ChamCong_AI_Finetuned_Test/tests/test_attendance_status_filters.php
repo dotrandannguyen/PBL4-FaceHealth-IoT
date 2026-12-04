@@ -20,6 +20,7 @@ $pdo = new PDO('sqlite::memory:', null, null, [
     PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
 ]);
 $pdo->sqliteCreateFunction('OCTET_LENGTH', static fn(mixed $value): int => is_string($value) ? strlen($value) : 0, 1);
+$pdo->sqliteCreateFunction('TIME_TO_SEC', static function (?string $value): ?int { if ($value === null) return null; [$h,$m,$s] = array_map('intval', array_pad(explode(':', $value), 3, '0')); return $h*3600+$m*60+$s; }, 1);
 $pdo->sqliteCreateFunction('DATE_FORMAT', static function (?string $value, string $format): ?string {
     return $value === null ? null : date('Y-m-d', strtotime($value));
 }, 2);
@@ -41,20 +42,22 @@ $pdo->exec(<<<'SQL'
         AnhVao BLOB,
         AnhRa BLOB
     );
-    INSERT INTO NhanVien VALUES (1, 'Chưa chấm'), (2, 'Đang làm'), (3, 'Về sớm'), (4, 'Hoàn tất');
+    INSERT INTO NhanVien VALUES (1, 'Chưa chấm'), (2, 'Đang làm'), (3, 'Về sớm'), (4, 'Hoàn tất'), (5, 'Bất thường'), (6, 'Chưa phân ca');
     INSERT INTO CaLamViec VALUES (1, 'Ca ngày', '08:00:00', '17:00:00');
     INSERT INTO PhanCaNhanVien VALUES (1, 1, '2026-11-19'), (2, 1, '2026-11-19'),
-        (3, 1, '2026-11-19'), (4, 1, '2026-11-19');
+        (3, 1, '2026-11-19'), (4, 1, '2026-11-19'), (5, 1, '2026-11-19');
     INSERT INTO ChamCong VALUES
         (2, 2, 1, '2026-11-19 08:30:00', NULL, NULL, NULL),
         (3, 3, 1, '2026-11-19 07:55:00', '2026-11-19 16:30:00', NULL, NULL),
-        (4, 4, 1, '2026-11-19 07:50:00', '2026-11-19 17:05:00', NULL, NULL);
+        (4, 4, 1, '2026-11-19 07:50:00', '2026-11-19 17:05:00', NULL, NULL),
+        (5, 5, 1, '2026-11-19 00:08:30', NULL, NULL, NULL);
     SQL);
 
 $model = new AttendanceModel($pdo);
 $date = '2026-11-19';
 $cases = [
     'not_checked' => [1],
+    'anomalous' => [5],
     'on_time_in' => [3, 4],
     'working' => [2],
     'late' => [2],
@@ -74,6 +77,8 @@ $historyRows = $model->findHistory($date, $date, null, null, 20, 0, 'early');
 assertAttendanceFilter(array_map(static fn(array $row): int => (int)$row['MaNV'], $historyRows) === [3], 'History early filter failed.');
 assertAttendanceFilter($model->countHistory($date, $date, null, null, 'late') === 1, 'History late count failed.');
 assertAttendanceFilter($model->countHistory($date, $date, null, null, 'not_checked') === 0, 'History incorrectly includes employees without a punch record.');
+$oneRow = $model->findDaily($date, null, null, 1, 0, null);
+assertAttendanceFilter((int)$oneRow[0]['MaNV'] === 5, 'Global anomaly ordering applies before LIMIT/OFFSET.');
 
 $invalidRejected = false;
 try {

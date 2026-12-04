@@ -156,12 +156,13 @@ $h = static fn(mixed $value): string => htmlspecialchars((string)($value ?? ''),
                 </div>
             <?php endif; ?>
 
-<dialog class="face-enrollment-dialog" data-face-enrollment data-employee-id="<?= $employeeId ?>" data-csrf="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>" data-face-count="<?= $faceCount ?>" data-device-id="<?= $attendanceCameraDeviceId === null ? '' : (int)$attendanceCameraDeviceId ?>" aria-labelledby="face-enrollment-title">
+<dialog class="face-enrollment-dialog" data-face-enrollment data-employee-id="<?= $employeeId ?>" data-employee-name="<?= htmlspecialchars((string)($employee['HoTen'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" data-csrf="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>" data-face-count="<?= $faceCount ?>" data-device-id="<?= $attendanceCameraDeviceId === null ? '' : (int)$attendanceCameraDeviceId ?>" aria-labelledby="face-enrollment-title">
                 <header class="face-dialog-header">
                     <div>
                         <p class="eyebrow">ĐĂNG KÝ KHUÔN MẶT · NV<?= str_pad((string)$employeeId, 3, '0', STR_PAD_LEFT) ?></p>
                         <h2 id="face-enrollment-title">Thu 5 mẫu khuôn mặt</h2>
-                        <p>Camera chỉ hoạt động trong phiên đăng ký này. Hệ thống sẽ hướng dẫn lần lượt 5 hướng.</p>
+                        <p class="face-dialog-employee-name"><?= htmlspecialchars((string)($employee['HoTen'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></p>
+                        <p>Hình trực tiếp và hướng dẫn góc được hiển thị trên màn hình Kiosk. Admin theo dõi tiến độ, xem 5 ảnh và xác nhận lưu.</p>
                     </div>
                     <button class="icon-button" type="button" data-face-dialog-close aria-label="Đóng đăng ký">×</button>
                 </header>
@@ -188,23 +189,11 @@ $h = static fn(mixed $value): string => htmlspecialchars((string)($value ?? ''),
                         </select>
                     </label>
                 </div>
-                <div class="face-enrollment">
-                    <div class="face-enrollment-camera-wrap">
-                        <img class="face-enrollment-camera" data-face-camera alt="Khung hình camera đăng ký khuôn mặt" hidden>
-                        <div class="face-enrollment-guide" data-face-guide data-state="adjust" aria-hidden="true"></div>
-                        <div class="face-enrollment-camera-empty" data-face-camera-empty><?= $attendanceCameraDeviceId === null ? 'Camera chưa được cấu hình. Vui lòng liên hệ quản trị viên.' : 'Camera sẽ mở khi bắt đầu đăng ký.' ?></div>
-                        <button class="button button--secondary face-camera-retry" type="button" data-face-camera-retry hidden>Thử lại kết nối camera</button>
-                    </div>
-                    <div class="face-enrollment-progress" aria-live="polite">
+                <div class="face-enrollment face-enrollment--admin-review">
+                    <div class="face-enrollment-progress" data-face-guide data-state="adjust" aria-live="polite">
                         <p class="face-enrollment-step" data-face-step>Bước 1/5 · Chính diện</p>
-                        <p class="face-enrollment-feedback" data-face-feedback>Làm theo chỉ dẫn cho từng hướng. Hệ thống sẽ tự chụp khi hình ảnh phù hợp.</p>
-                        <ol class="face-pose-list" data-face-pose-list>
-                            <li data-pose="frontal">Chính diện</li>
-                            <li data-pose="left">Nghiêng trái</li>
-                            <li data-pose="right">Nghiêng phải</li>
-                            <li data-pose="up">Ngẩng nhẹ</li>
-                            <li data-pose="down">Cúi nhẹ</li>
-                        </ol>
+                        <p class="face-enrollment-feedback" data-face-feedback>Hướng dẫn góc trực tiếp sẽ hiển thị trên màn hình Kiosk.</p>
+                        <ol class="face-pose-list" data-face-pose-list hidden aria-hidden="true"></ol>
                     </div>
                     <div class="face-enrollment-thumbnails" data-face-thumbnails aria-label="Ảnh tạm của năm góc">
                         <figure data-pose-thumb="frontal"><img alt="Ảnh tạm chính diện"><figcaption>Chính diện</figcaption></figure>
@@ -241,7 +230,7 @@ $h = static fn(mixed $value): string => htmlspecialchars((string)($value ?? ''),
 <script src="/public/js/employee_form.js" defer></script>
 <?php if ($isEdit): ?>
     <script src="/public/js/enrollment_ui_helpers.js" defer></script>
-    <script src="/public/js/face_enrollment.js?v=20261201_recovery1" defer></script>
+    <script src="/public/js/face_enrollment.js?v=<?= (int)filemtime(__DIR__ . '/../../public/js/face_enrollment.js') ?>" defer></script>
 <?php endif; ?>
 <?php require __DIR__ . '/../layouts/footer.php'; ?>
 

@@ -47,12 +47,12 @@ function duplicateRows(int $employeeId, float $angle, int $count = 5): array
     return $rows;
 }
 
-function validCalibrationReport(float $threshold): array
+function validCalibrationReport(float $threshold, string $model = 'buffalo_l'): array
 {
     return [
         'version' => 1,
         'validated' => true,
-        'model' => 'buffalo_l',
+        'model' => $model,
         'aggregation' => 'max_5x5_cosine',
         'threshold' => $threshold,
         'targets' => ['max_fmr' => 0.05, 'max_fnmr' => 0.10],
@@ -70,7 +70,9 @@ function validCalibrationReport(float $threshold): array
 }
 
 $samples = duplicateSamples(0.0);
-$unconfigured = new FaceDuplicateChecker();
+putenv('AI1_DUPLICATE_FACE_THRESHOLD');
+putenv('AI1_DUPLICATE_FACE_THRESHOLD_VALIDATED=0');
+$unconfigured = new FaceDuplicateChecker(null, false, 'buffalo_l_finetuned', 'max_5x5_cosine');
 $empty = $unconfigured->evaluate(2, $samples, []);
 assertDuplicateCheck($empty['status'] === 'CLEAR', 'An empty other-employee gallery should be clear.');
 
@@ -83,6 +85,23 @@ assertDuplicateCheck($differentEmployee['status'] === 'CLEAR', 'A new face below
 $sameAsNv001 = $checker->evaluate(22, $samples, duplicateRows(1, 0.0));
 assertDuplicateCheck($sameAsNv001['status'] === 'SUSPECTED_DUPLICATE', 'An identical face under a different ID should be suspected.');
 assertDuplicateCheck($sameAsNv001['candidate_id'] === 1, 'The suspected employee ID should be returned to the Admin flow.');
+
+$fineTunedChecker = new FaceDuplicateChecker(
+    0.95, true, 'buffalo_l_finetuned', 'max_5x5_cosine', validCalibrationReport(0.95, 'buffalo_l_finetuned')
+);
+$fineTunedDuplicate = $fineTunedChecker->evaluate(22, $samples, duplicateRows(1, 0.0));
+assertDuplicateCheck(
+    $fineTunedDuplicate['status'] === 'SUSPECTED_DUPLICATE',
+    'Fine-tuned gallery matching requires its own matching validated calibration report.'
+);
+$fineTunedMismatch = (new FaceDuplicateChecker(
+    0.95, true, 'buffalo_l_finetuned', 'max_5x5_cosine', validCalibrationReport(0.95, 'buffalo_l')
+))->evaluate(22, duplicateSamples(0.0), duplicateRows(1, acos(0.45)));
+assertDuplicateCheck(
+    $fineTunedMismatch['status'] === 'CHECK_UNAVAILABLE'
+        && $fineTunedMismatch['reason'] === 'CALIBRATION_REPORT_INVALID',
+    'A Buffalo-L calibration must never be accepted for Fine-tuned embeddings.'
+);
 
 $selfReenrollment = $unconfigured->evaluate(1, $samples, duplicateRows(1, 0.0));
 assertDuplicateCheck($selfReenrollment['status'] === 'CLEAR', 'Re-enrollment must exclude the same employee.');
@@ -97,18 +116,50 @@ assertDuplicateCheck(
 );
 
 $noThreshold = $unconfigured->evaluate(22, $samples, duplicateRows(1, 0.0));
-assertDuplicateCheck($noThreshold['status'] === 'CHECK_UNAVAILABLE', 'An uncalibrated threshold must fail closed.');
-assertDuplicateCheck($noThreshold['reason'] === 'THRESHOLD_NOT_CALIBRATED', 'A missing threshold must be reported as uncalibrated.');
+assertDuplicateCheck($noThreshold['status'] === 'SUSPECTED_DUPLICATE', 'The known same-person score must be hard-blocked even without Admin confirmation override.');
+assertDuplicateCheck($noThreshold['code'] === 'OBSERVED_DUPLICATE_HARD_BLOCK', 'The block must use the separate observed Fine-tuned duplicate guard.');
+assertDuplicateCheck($noThreshold['threshold'] === 0.68905, 'The guard must use the lower bound of the displayed known duplicate score.');
+assertDuplicateCheck(!FaceDuplicateChecker::isAdminReviewRequired($noThreshold), 'A hard-blocked duplicate must never be Admin-overridable.');
+assertDuplicateCheck(!FaceDuplicateChecker::reviewMatches([
+    'reason' => 'THRESHOLD_NOT_CALIBRATED', 'candidate_id' => 1, 'similarity' => 1.0,
+], $noThreshold), 'Manual review approval must not override a hard duplicate block.');
 
+$observedBoundary = $unconfigured->evaluate(
+    22,
+    duplicateSamples(0.0),
+    duplicateRows(1, acos(0.6891))
+);
+assertDuplicateCheck($observedBoundary['status'] === 'SUSPECTED_DUPLICATE', 'The reported cosine 0.6891 must be blocked.');
+assertDuplicateCheck(abs($observedBoundary['similarity'] - 0.6891) < 1e-6, 'The boundary test must reproduce the reported cosine.');
+
+$differentFace = $unconfigured->evaluate(
+    22,
+    duplicateSamples(0.0),
+    duplicateRows(1, acos(0.45))
+);
+assertDuplicateCheck($differentFace['status'] === 'REVIEW_REQUIRED', 'A lower uncalibrated score must require manual review, not be auto-accepted.');
+assertDuplicateCheck(abs($differentFace['similarity'] - 0.45) < 1e-6, 'Manual review must display the real cosine score.');
+assertDuplicateCheck(FaceDuplicateChecker::isAdminReviewRequired($differentFace), 'An uncertain non-blocked result must be reviewable by Admin.');
+assertDuplicateCheck(FaceDuplicateChecker::reviewMatches([
+    'reason' => $differentFace['reason'], 'candidate_id' => 1, 'similarity' => $differentFace['similarity'],
+], $differentFace), 'Admin review must bind to the exact candidate and score.');
 $missingReport = (new FaceDuplicateChecker(0.95, true, 'buffalo_l', 'max_5x5_cosine'))
     ->evaluate(22, $samples, duplicateRows(1, 0.0));
-assertDuplicateCheck($missingReport['reason'] === 'CALIBRATION_REPORT_MISSING', 'A missing report with a configured validated threshold must remain blocked.');
+assertDuplicateCheck(
+    $missingReport['status'] === 'REVIEW_REQUIRED'
+        && $missingReport['reason'] === 'CALIBRATION_REPORT_MISSING',
+    'A missing report must show the real comparison and require Admin review.'
+);
 $insufficientReport = validCalibrationReport(0.95);
 $insufficientReport['sample_counts']['identity_count'] = 2;
 $insufficient = (new FaceDuplicateChecker(
     0.95, true, 'buffalo_l', 'max_5x5_cosine', $insufficientReport
 ))->evaluate(22, $samples, duplicateRows(1, 0.0));
-assertDuplicateCheck($insufficient['reason'] === 'CALIBRATION_DATA_INSUFFICIENT', 'A small calibration report must remain blocked.');
+assertDuplicateCheck(
+    $insufficient['status'] === 'REVIEW_REQUIRED'
+        && $insufficient['reason'] === 'CALIBRATION_DATA_INSUFFICIENT',
+    'Insufficient calibration data must allow only a visible Admin review decision.'
+);
 
 $partialGallery = $checker->evaluate(22, $samples, duplicateRows(1, 0.0, 2));
 assertDuplicateCheck($partialGallery['status'] === 'CHECK_UNAVAILABLE', 'A partial employee gallery must fail closed.');
@@ -117,13 +168,19 @@ $unvalidatedThreshold = (new FaceDuplicateChecker(
     0.95, false, 'buffalo_l', 'max_5x5_cosine', validCalibrationReport(0.95)
 ))->evaluate(22, $samples, duplicateRows(1, 0.0));
 assertDuplicateCheck(
-    $unvalidatedThreshold['status'] === 'CHECK_UNAVAILABLE'
+    $unvalidatedThreshold['status'] === 'REVIEW_REQUIRED'
         && $unvalidatedThreshold['reason'] === 'THRESHOLD_NOT_CALIBRATED',
-    'An unvalidated threshold must be reported as uncalibrated and remain unavailable.'
+    'An unvalidated threshold must expose the comparison for Admin review.'
 );
 assertDuplicateCheck(
-    FaceDuplicateChecker::isDemoBypassableUnavailable($noThreshold),
-    'Only explicit threshold-not-calibrated status is eligible for the local demo confirmation path.'
+    !FaceDuplicateChecker::isDemoBypassableUnavailable($noThreshold),
+    'Admin review must remain separate from the local demo bypass.'
+);
+assertDuplicateCheck(
+    FaceDuplicateChecker::isDemoBypassableUnavailable([
+        'status' => 'CHECK_UNAVAILABLE', 'reason' => 'THRESHOLD_NOT_CALIBRATED',
+    ]),
+    'The legacy demo bypass remains limited to explicit threshold-not-calibrated status.'
 );
 assertDuplicateCheck(
     !FaceDuplicateChecker::isDemoBypassableUnavailable([

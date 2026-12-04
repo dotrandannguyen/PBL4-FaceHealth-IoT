@@ -185,8 +185,8 @@ class FaceApiTests(unittest.TestCase):
 
     def test_legacy_enrollment_writer_is_retired(self):
         response = self.client.post("/api/employees/7/face/register", json={"action": "start"})
-        self.assertEqual(response.status_code, 423)
-        self.assertEqual(response.json["code"], "CLONE_TEST_DB_WRITES_DISABLED")
+        self.assertEqual(response.status_code, 410)
+        self.assertEqual(response.json["code"], "LEGACY_API_RETIRED")
 
     def test_flask_dashboard_renders_php_enrollment_link_and_three_snapshot_ui(self):
         response = self.client.get("/")

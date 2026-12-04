@@ -20,8 +20,8 @@ const elements = {
     '#employee-page-summary': control(),
 };
 const rows = [
-    { dataset: { status: 'active', search: 'NV002 2 Nguyễn An' }, hidden: false },
-    { dataset: { status: 'active', search: 'NV003 3 Trần Bình' }, hidden: false },
+    { dataset: { status: 'active', search: 'TEST001 2 Nhân viên thử nghiệm A' }, hidden: false },
+    { dataset: { status: 'active', search: 'TEST002 3 Nhân viên thử nghiệm B' }, hidden: false },
     { dataset: { status: 'inactive', search: 'NV004 4 Lê Cường' }, hidden: false },
 ];
 const document = {

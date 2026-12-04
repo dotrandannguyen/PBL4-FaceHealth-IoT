@@ -31,32 +31,53 @@ $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $requestPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
 $scriptDirectory = str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/index.php'));
 $applicationBasePath = $scriptDirectory === '/' ? '' : rtrim($scriptDirectory, '/');
-$cloneTestDbWritesEnabled = getenv('CLONE_TEST_DB_WRITES_ENABLED') === '1';
 $appDbWritesEnabled = getenv('APP_DB_WRITES_ENABLED') === '1';
-$kioskAttendanceWritesEnabled = getenv('KIOSK_ATTENDANCE_WRITES_ENABLED') === '1';
-if (!$kioskAttendanceWritesEnabled && $method === 'POST' && $requestPath === '/api/chamcong') {
+$deviceTestApisEnabled = getenv('APP_ENV') === 'test' && getenv('DEVICE_TEST_API_ENABLED') === '1';
+$deviceTestApiPaths = [
+    '/api/device/camera-test',
+    '/api/device/camera-test/latest',
+    '/api/device/camera-test/latest-db',
+    '/api/device/camera-test/image',
+    '/api/device/face-test',
+    '/api/device/health-test',
+    '/api/device/integration-test',
+];
+$deviceTestApiPaths = array_map(static fn(string $path): string => $applicationBasePath . $path, $deviceTestApiPaths);
+if (!$deviceTestApisEnabled && in_array($requestPath, $deviceTestApiPaths, true)) {
     header('Content-Type: application/json; charset=utf-8');
-    http_response_code(423);
+    http_response_code(404);
     echo json_encode([
         'success' => false,
-        'code' => 'KIOSK_ATTENDANCE_WRITES_DISABLED',
-        'message' => 'Ghi chấm công đang bị khóa trong chế độ thử nghiệm.',
+        'code' => 'DEVICE_TEST_ENDPOINT_DISABLED',
+        'message' => 'API kiểm thử thiết bị không được bật trong chế độ vận hành.',
+    ], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+// This legacy API accepts MaNV from a caller and is never a valid attendance
+// authority. Only the server-issued, completed AI recognition-session route may write.
+if ($method === 'POST' && $requestPath === '/api/chamcong') {
+    header('Content-Type: application/json; charset=utf-8');
+    http_response_code(410);
+    echo json_encode([
+        'success' => false,
+        'code' => 'RECOGNITION_SESSION_REQUIRED',
+        'message' => 'API chấm công bằng mã nhân viên trực tiếp đã ngừng. Hãy dùng phiên nhận diện khuôn mặt hợp lệ.',
     ], JSON_UNESCAPED_UNICODE);
     exit;
 }
 $cloneWriteApiPaths = [
-    '/api/chamcong',
     '/api/device/camera-test',
     '/api/device/face-test',
     '/api/device/health-test',
+    '/api/device/sensor',
 ];
-if (!$cloneTestDbWritesEnabled && $method === 'POST' && in_array($requestPath, $cloneWriteApiPaths, true)) {
+if (!$appDbWritesEnabled && $method === 'POST' && in_array($requestPath, $cloneWriteApiPaths, true)) {
     header('Content-Type: application/json; charset=utf-8');
     http_response_code(423);
     echo json_encode([
         'success' => false,
-        'code' => 'CLONE_TEST_DB_WRITES_DISABLED',
-        'message' => 'Ghi database test đang bị khóa; chỉ bật qua launcher clone khi đã chủ động cho phép.',
+        'code' => 'APP_DB_WRITES_DISABLED',
+        'message' => 'Ứng dụng đang ở chế độ chỉ đọc.',
     ], JSON_UNESCAPED_UNICODE);
     exit;
 }
@@ -125,6 +146,15 @@ if ($requestPath === $applicationBasePath . '/api/device/face-test') {
     (new DeviceApiController())->faceTest();
 }
 
+if ($requestPath === $applicationBasePath . '/api/device/sensor') {
+    if ($method !== 'POST') {
+        header('Allow: POST');
+        http_response_code(405);
+        exit('Method Not Allowed');
+    }
+    (new DeviceApiController())->receiveHealthReading();
+}
+
 if ($requestPath === $applicationBasePath . '/api/device/health-test') {
     if ($method !== 'POST') {
         header('Allow: POST');
@@ -179,7 +209,7 @@ $action = $_GET['action'] ?? 'index';
 $cloneWriteActions = [
     'store', 'update', 'delete_employee', 'soft_delete_employee', 'restore_employee',
     'assign_shift', 'bulk_assign_shift', 'copy_week_shifts', 'unassign_shift',
-    'create_shift', 'update_shift', 'delete_shift', 'disable_shift', 'enable_shift',
+    'create_shift', 'update_shift', 'delete_shift', 'disable_shift', 'enable_shift', 'save_work_session_merge_gap',
     'face_enrollment_complete', 'face_registration_delete',
 ];
 // The legacy bulk_assign_shift URL is also used as a page link. GET only
@@ -201,8 +231,8 @@ if (!$appDbWritesEnabled && $method === 'POST' && in_array($action, $cloneWriteA
     http_response_code(423);
     echo json_encode([
         'success' => false,
-        'code' => 'CLONE_TEST_DB_WRITES_DISABLED',
-        'message' => 'Ghi database test đang bị khóa; chỉ bật qua launcher clone khi đã chủ động cho phép.',
+        'code' => 'APP_DB_WRITES_DISABLED',
+        'message' => 'Ứng dụng đang ở chế độ chỉ đọc.',
     ], JSON_UNESCAPED_UNICODE);
     exit;
 }
@@ -410,6 +440,11 @@ if ($action === 'unassign_shift' && $method === 'POST') {
     return;
 }
 
+if ($action === 'save_work_session_merge_gap' && $method === 'POST') {
+    $shiftController->saveWorkSessionMergeGap();
+    return;
+}
+
 if ($action === 'create_shift' && $method === 'POST') {
     $shiftController->createShift();
     return;
@@ -491,10 +526,10 @@ if ($action === 'attendance_image_out' && $method === 'GET') {
     return;
 }
 
-if (in_array($action, ['index', 'dashboard', 'create', 'store', 'edit', 'update', 'delete_employee', 'soft_delete_employee', 'restore_employee', 'login', 'logout', 'shifts', 'assign_shift', 'bulk_assign_shift', 'copy_week_shifts', 'unassign_shift', 'create_shift', 'update_shift', 'delete_shift', 'disable_shift', 'enable_shift', 'attendance', 'live_attendance_feed', 'devices', 'scan_history_image', 'health', 'monitoring', 'attendance_image_in', 'attendance_image_out', 'my', 'my_attendance_image_in', 'my_attendance_image_out', 'internal_face_gallery', 'face_image', 'face_camera_frame', 'face_enrollment_preview', 'face_recognition_start', 'face_recognition_status', 'man-hinh-cham-cong', 'kiosk_record_attendance', 'kiosk_attendance_cancel', 'kiosk_recognition_start', 'kiosk_recognition_status', 'kiosk_camera_frame', 'kiosk_enrollment_status', ...array_keys($faceEnrollmentActions)], true)) {
+if (in_array($action, ['index', 'dashboard', 'create', 'store', 'edit', 'update', 'delete_employee', 'soft_delete_employee', 'restore_employee', 'login', 'logout', 'shifts', 'assign_shift', 'bulk_assign_shift', 'copy_week_shifts', 'unassign_shift', 'create_shift', 'update_shift', 'delete_shift', 'disable_shift', 'enable_shift', 'save_work_session_merge_gap', 'attendance', 'live_attendance_feed', 'devices', 'scan_history_image', 'health', 'monitoring', 'attendance_image_in', 'attendance_image_out', 'my', 'my_attendance_image_in', 'my_attendance_image_out', 'internal_face_gallery', 'face_image', 'face_camera_frame', 'face_enrollment_preview', 'face_recognition_start', 'face_recognition_status', 'man-hinh-cham-cong', 'kiosk_record_attendance', 'kiosk_attendance_cancel', 'kiosk_recognition_start', 'kiosk_recognition_status', 'kiosk_camera_frame', 'kiosk_enrollment_status', ...array_keys($faceEnrollmentActions)], true)) {
     $allowedMethods = match ($action) {
         'login' => 'GET, POST',
-        'store', 'update', 'delete_employee', 'logout', 'soft_delete_employee', 'restore_employee', 'assign_shift', 'bulk_assign_shift', 'copy_week_shifts', 'unassign_shift', 'create_shift', 'update_shift', 'delete_shift', 'disable_shift', 'enable_shift', 'kiosk_record_attendance', 'kiosk_attendance_cancel', 'kiosk_recognition_start' => 'POST',
+        'store', 'update', 'delete_employee', 'logout', 'soft_delete_employee', 'restore_employee', 'assign_shift', 'bulk_assign_shift', 'copy_week_shifts', 'unassign_shift', 'create_shift', 'update_shift', 'delete_shift', 'disable_shift', 'enable_shift', 'save_work_session_merge_gap', 'kiosk_record_attendance', 'kiosk_attendance_cancel', 'kiosk_recognition_start' => 'POST',
         'internal_face_gallery', 'face_image', 'face_camera_frame', 'face_enrollment_preview', 'face_recognition_status', 'kiosk_recognition_status', 'kiosk_camera_frame', 'attendance_image_in', 'attendance_image_out', 'scan_history_image', 'my', 'my_attendance_image_in', 'my_attendance_image_out', 'health', 'monitoring', 'live_attendance_feed', 'devices', 'man-hinh-cham-cong', 'kiosk_enrollment_status' => 'GET',
         'face_recognition_start' => 'POST',
         default => isset($faceEnrollmentActions[$action]) ? 'POST' : 'GET',

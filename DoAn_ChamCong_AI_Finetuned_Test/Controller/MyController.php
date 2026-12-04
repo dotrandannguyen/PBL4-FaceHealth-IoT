@@ -87,11 +87,8 @@ final class MyController
         }
 
         foreach ($attendanceRows as &$row) {
-            $row['Statuses'] = $this->calculateStatuses(
-                $row['GioBatDau'] ?? null,
-                $row['GioKetThuc'] ?? null,
-                $row['GioVao'] ?? null,
-                $row['GioRa'] ?? null
+            if (!isset($row['Statuses'])) $row['Statuses'] = $this->calculateStatuses(
+                $row['GioBatDau'] ?? null, $row['GioKetThuc'] ?? null, $row['GioVao'] ?? null, $row['GioRa'] ?? null
             );
         }
         unset($row);
@@ -120,7 +117,7 @@ final class MyController
         }
 
         try {
-            $image = $this->my->findOwnedEvidence($attendanceId, $employeeId, $type);
+            $image = $this->my->findOwnedEvidence($attendanceId, $employeeId, $type, (string)($_GET['source'] ?? '') === 'session');
         } catch (Throwable $exception) {
             error_log('Self-service evidence read failed: ' . $exception->getMessage());
             http_response_code(500);

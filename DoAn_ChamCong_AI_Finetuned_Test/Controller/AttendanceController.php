@@ -6,6 +6,7 @@ require_once __DIR__ . '/../Service/AttendanceTimePolicy.php';
 require_once __DIR__ . '/../Model/BO/ScanHistoryBO.php';
 require_once __DIR__ . '/AuthController.php';
 require_once __DIR__ . '/../Service/AttendanceService.php';
+require_once __DIR__ . '/../Model/BO/WorkSessionReportBO.php';
 require_once __DIR__ . '/../Service/CameraFrameClient.php';
 
 final class AttendanceController
@@ -13,6 +14,7 @@ final class AttendanceController
     private AttendanceBO $attendance;
     private ScanHistoryBO $scanHistory;
     private AttendanceService $service;
+    private WorkSessionReportBO $workSessionReport;
     private CameraFrameClient $camera;
 
     public function __construct()
@@ -20,6 +22,7 @@ final class AttendanceController
         $this->attendance = new AttendanceBO();
         $this->scanHistory = new ScanHistoryBO();
         $this->service = new AttendanceService();
+        $this->workSessionReport = new WorkSessionReportBO();
         $this->camera = new CameraFrameClient();
     }
 
@@ -50,11 +53,13 @@ final class AttendanceController
         $employeeId = null;
         $errors = [];
         $attendanceRows = [];
+        $attendanceSummary = null;
+        $workSessionLedgerActive = false;
         $employees = [];
         $error = null;
         $keyword = trim((string)($_GET['keyword'] ?? ''));
         $status = trim((string)($_GET['status'] ?? ''));
-        $allowedStatuses = ['', 'not_checked', 'on_time_in', 'late', 'working', 'on_time_out', 'early', 'completed'];
+        $allowedStatuses = ['', 'not_checked', 'anomalous', 'on_time_in', 'late', 'working', 'on_time_out', 'early', 'completed'];
         $page = filter_var($_GET['page'] ?? 1, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         $limit = filter_var($_GET['limit'] ?? 20, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 100]]);
         $page = is_int($page) ? $page : 1;
@@ -110,31 +115,40 @@ final class AttendanceController
             $employees = $this->attendance->findEmployees();
             if ($errors === []) {
                 $isDaily = $fromDate === $toDate;
-                $totalRows = $isDaily
-                    ? $this->attendance->countDaily($fromDate, $employeeId, $keyword, $status)
-                    : $this->attendance->countHistory($fromDate, $toDate, $employeeId, $keyword, $status);
-                $totalPages = max(1, (int)ceil($totalRows / $limit));
-                $page = min($page, $totalPages);
-                $offset = ($page - 1) * $limit;
-                $attendanceRows = $isDaily
-                    ? $this->attendance->findDaily($fromDate, $employeeId, $keyword, $limit, $offset, $status)
-                    : $this->attendance->findHistory($fromDate, $toDate, $employeeId, $keyword, $limit, $offset, $status);
-                foreach ($attendanceRows as &$row) {
-                    $statuses = $this->calculateStatuses(
-                        $row['GioBatDau'] ?? null,
-                        $row['GioKetThuc'] ?? null,
-                        $row['GioVao'] ?? null,
-                        $row['GioRa'] ?? null
-                    );
-                    $row['TrangThaiVao'] = $statuses['entry'];
-                    $row['TrangThaiRa'] = $statuses['exit'];
+                $workSessionLedgerActive = $this->workSessionReport->isLedgerAvailable();
+                if ($workSessionLedgerActive) {
+                    $requestedPage = $page;
+                    $result = $this->workSessionReport->page($fromDate, $toDate, $employeeId, $keyword === '' ? null : $keyword, $status === '' ? null : $status, $limit, ($page - 1) * $limit);
+                    $totalRows = $result['total'];
+                    $totalPages = max(1, (int)ceil($totalRows / $limit));
+                    $page = min($page, $totalPages);
+                    if ($page !== $requestedPage) {
+                        $result = $this->workSessionReport->page($fromDate, $toDate, $employeeId, $keyword === '' ? null : $keyword, $status === '' ? null : $status, $limit, ($page - 1) * $limit);
+                    }
+                    $attendanceRows = $result['rows'];
+                    $attendanceSummary = $result['summary'];
+                } else {
+                    $totalRows = $isDaily
+                        ? $this->attendance->countDaily($fromDate, $employeeId, $keyword, $status)
+                        : $this->attendance->countHistory($fromDate, $toDate, $employeeId, $keyword, $status);
+                    $totalPages = max(1, (int)ceil($totalRows / $limit));
+                    $page = min($page, $totalPages);
+                    $offset = ($page - 1) * $limit;
+                    $attendanceRows = $isDaily
+                        ? $this->attendance->findDaily($fromDate, $employeeId, $keyword, $limit, $offset, $status)
+                        : $this->attendance->findHistory($fromDate, $toDate, $employeeId, $keyword, $limit, $offset, $status);
+                    foreach ($attendanceRows as &$row) {
+                        $statuses = $this->calculateStatuses($row['GioBatDau'] ?? null, $row['GioKetThuc'] ?? null, $row['GioVao'] ?? null, $row['GioRa'] ?? null);
+                        $row['TrangThaiVao'] = $statuses['entry'];
+                        $row['TrangThaiRa'] = $statuses['exit'];
+                    }
+                    unset($row);
+                    usort($attendanceRows, static function (array $left, array $right): int {
+                        $leftAbnormal = ($left['TrangThaiVao'] ?? '') === 'Bất thường' ? 0 : 1;
+                        $rightAbnormal = ($right['TrangThaiVao'] ?? '') === 'Bất thường' ? 0 : 1;
+                        return $leftAbnormal <=> $rightAbnormal;
+                    });
                 }
-                unset($row);
-                usort($attendanceRows, static function (array $left, array $right): int {
-                    $leftAbnormal = ($left['TrangThaiVao'] ?? '') === 'Bất thường' ? 0 : 1;
-                    $rightAbnormal = ($right['TrangThaiVao'] ?? '') === 'Bất thường' ? 0 : 1;
-                    return $leftAbnormal <=> $rightAbnormal;
-                });
             }
         } catch (Throwable $exception) {
             error_log('Attendance page read failed: ' . $exception->getMessage());
@@ -261,7 +275,7 @@ final class AttendanceController
         }
 
         try {
-            $image = $this->attendance->findEvidence($attendanceId, $type);
+            $image = $this->attendance->findEvidence($attendanceId, $type, (string)($_GET['source'] ?? '') === 'session');
         } catch (Throwable $exception) {
             error_log('Attendance evidence read failed: ' . $exception->getMessage());
             http_response_code(500);
@@ -318,26 +332,11 @@ final class AttendanceController
     /** Xử lý API chấm công: đọc MaNV/MaTB, lấy ảnh từ camera nội bộ và giao nghiệp vụ cho service. */
     public function recordApi(): void
     {
-        $data = json_decode((string)file_get_contents('php://input'), true);
-        if (!is_array($data) || $data === []) {
-            $this->jsonResponse(['status' => 'error', 'message' => 'No JSON body'], 400);
-            return;
-        }
-
-        if (!array_key_exists('MaNV', $data) || $data['MaNV'] === null || $data['MaNV'] === '') {
-            $this->jsonResponse(['status' => 'error', 'message' => 'Thiếu MaNV'], 400);
-            return;
-        }
-        $employeeId = filter_var($data['MaNV'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-        $deviceId = filter_var($data['MaTB'] ?? 1, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-        if (!is_int($employeeId) || !is_int($deviceId)) {
-            $this->jsonResponse(['status' => 'error', 'message' => 'MaNV hoặc MaTB không hợp lệ'], 400);
-            return;
-        }
-
-        $image = $this->camera->captureJpeg();
-        $result = $this->service->process($employeeId, $deviceId, $image);
-        $this->jsonResponse($result, ($result['status'] ?? 'error') === 'success' ? 200 : 400);
+        $this->jsonResponse([
+            'status' => 'error',
+            'code' => 'RECOGNITION_SESSION_REQUIRED',
+            'message' => 'API chấm công bằng mã nhân viên trực tiếp đã ngừng. Hãy dùng phiên nhận diện khuôn mặt hợp lệ.',
+        ], 410);
     }
 
     private function calculateStatuses(?string $shiftStart, ?string $shiftEnd, ?string $checkIn, ?string $checkOut): array

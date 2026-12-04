@@ -72,17 +72,28 @@ final class ShiftBO extends DataBO
         return $this->dao->unassignAssignment($assignmentId);
     }
 
-    public function createShift(string $name, string $startTime, string $endTime): bool
+    public function getWorkSessionMergeGapMinutes(): int
     {
-        [$name, $startTime, $endTime] = $this->validateShift($name, $startTime, $endTime);
-        return $this->dao->createShift($name, $startTime, $endTime);
+        return $this->dao->getWorkSessionMergeGapMinutes();
     }
 
-    public function updateShift(int $shiftId, string $name, string $startTime, string $endTime): string
+    public function saveWorkSessionMergeGapMinutes(int $minutes): void
+    {
+        if ($minutes < 0 || $minutes > 1440) throw new InvalidArgumentException('Khoảng cách gộp phải từ 0 đến 1440 phút.');
+        $this->dao->saveWorkSessionMergeGapMinutes($minutes);
+    }
+
+    public function createShift(string $name,string $startTime,string $endTime,string $shiftType='THUONG'):bool
+    {
+        [$name,$startTime,$endTime,$shiftType]=$this->validateShift($name,$startTime,$endTime,$shiftType);
+        return $this->dao->createShift($name,$startTime,$endTime,$shiftType);
+    }
+
+    public function updateShift(int $shiftId,string $name,string $startTime,string $endTime,string $shiftType='THUONG'):string
     {
         $this->requirePositiveId($shiftId, 'shift');
-        [$name, $startTime, $endTime] = $this->validateShift($name, $startTime, $endTime);
-        return $this->dao->updateShift($shiftId, $name, $startTime, $endTime);
+        [$name,$startTime,$endTime,$shiftType]=$this->validateShift($name,$startTime,$endTime,$shiftType);
+        return $this->dao->updateShift($shiftId,$name,$startTime,$endTime,$shiftType);
     }
 
     public function deleteShift(int $shiftId): string
@@ -103,7 +114,7 @@ final class ShiftBO extends DataBO
         return $this->dao->disableShift($shiftId);
     }
 
-    private function validateShift(string $name, string $startTime, string $endTime): array
+    private function validateShift(string $name,string $startTime,string $endTime,string $shiftType='THUONG'):array
     {
         $name = trim($name);
         $length = preg_match_all('/./us', $name);
@@ -112,10 +123,12 @@ final class ShiftBO extends DataBO
         }
         $start = $this->parseTime($startTime);
         $end = $this->parseTime($endTime);
-        if ($end <= $start) {
-            throw new InvalidArgumentException('Giờ kết thúc phải sau giờ bắt đầu trong cùng ngày.');
+        $shiftType=strtoupper(trim($shiftType));
+        if(!in_array($shiftType,['THUONG','TANG_CA'],true))throw new InvalidArgumentException('Loại ca không hợp lệ.');
+        if ($end == $start) {
+            throw new InvalidArgumentException('Giờ bắt đầu và kết thúc không được trùng nhau.');
         }
-        return [$name, $start->format('H:i:s'), $end->format('H:i:s')];
+        return [$name, $start->format('H:i:s'), $end->format('H:i:s'), $shiftType];
     }
 
     private function parseTime(string $value): DateTimeImmutable

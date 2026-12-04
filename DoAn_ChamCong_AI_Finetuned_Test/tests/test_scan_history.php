@@ -1,6 +1,9 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/../Service/Environment.php';
+ProjectEnvironment::loadFile(dirname(__DIR__) . '/.env');
+require_once __DIR__ . '/../Model/Database.php';
 require_once __DIR__ . '/../Service/ScanHistoryService.php';
 require_once __DIR__ . '/../Controller/AttendanceController.php';
 require_once __DIR__ . '/../Model/BO/ScanHistoryBO.php';

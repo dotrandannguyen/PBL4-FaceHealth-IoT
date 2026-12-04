@@ -18,10 +18,11 @@ final class HealthDAO
         return $statement->fetchColumn() !== false;
     }
 
-    /** Insert one device health test measurement using MariaDB server time. */
-    public function insertDeviceTestReading(int $employeeId, int $heartRate, float $spo2): int
+    /** Insert a validated operational sensor reading using the database server clock. */
+    public function insertDeviceReading(int $employeeId, int $heartRate, float $spo2): int
     {
-        $statement = Database::getConnection()->prepare(<<<'SQL'
+        $pdo = Database::getConnection();
+        $statement = $pdo->prepare(<<<'SQL'
             INSERT INTO LichSuSucKhoe (MaNV, NhipTim, SpO2, ThoiGian)
             VALUES (:employee_id, :heart_rate, :spo2, CURRENT_TIMESTAMP(3))
             SQL);
@@ -31,7 +32,13 @@ final class HealthDAO
             'spo2' => $spo2,
         ]);
 
-        return (int)Database::getConnection()->lastInsertId();
+        return (int)$pdo->lastInsertId();
+    }
+
+    /** @deprecated Use insertDeviceReading for operational sensor data. */
+    public function insertDeviceTestReading(int $employeeId, int $heartRate, float $spo2): int
+    {
+        return $this->insertDeviceReading($employeeId, $heartRate, $spo2);
     }
 
     public function findEmployees(): array

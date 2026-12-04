@@ -2,21 +2,24 @@
 declare(strict_types=1);
 
 /**
- * Duplicate-face decision for buffalo_l 512D embeddings.
+ * Duplicate-face decision for the active 512D embedding model.
  *
  * A production threshold is deliberately not inferred from the recognition
  * threshold. It must be calibrated for max-over-5x5 cosine comparisons and
- * explicitly marked as validated in the environment.
+ * explicitly validated for the same model and aggregation.
  *
  * Required settings: AI1_DUPLICATE_FACE_THRESHOLD,
  * AI1_DUPLICATE_FACE_THRESHOLD_VALIDATED=1,
- * AI1_DUPLICATE_FACE_MODEL=buffalo_l, and
- * AI1_DUPLICATE_FACE_AGGREGATION=max_5x5_cosine, plus a calibration report
- * produced by tools/calibrate_face_duplicate_threshold.py.
+ * AI1_DUPLICATE_FACE_MODEL (buffalo_l or buffalo_l_finetuned),
+ * AI1_DUPLICATE_FACE_AGGREGATION=max_5x5_cosine, and a matching calibration
+ * report produced from independent sessions for that exact model.
  */
 final class FaceDuplicateChecker
 {
-    private const MIN_CALIBRATION_IDENTITIES = 10;
+    private const MIN_CALIBRATION_IDENTITIES = 10;    // User-confirmed same-person cross-account check returned cosine 0.6891.
+    // Scores are shown to four decimals, so 0.68905 is the lower rounding bound.
+    // This is a provisional hard stop only; it is never an acceptance threshold.
+    private const FINE_TUNED_OBSERVED_DUPLICATE_HARD_BLOCK_SCORE = 0.68905;
     private const MIN_GENUINE_PAIRS = 30;
     private const MIN_IMPOSTOR_PAIRS = 100;
 
@@ -59,6 +62,37 @@ final class FaceDuplicateChecker
             && ($result['reason'] ?? null) === 'THRESHOLD_NOT_CALIBRATED';
     }
 
+    /** True only for a real score comparison that lacks formal threshold calibration. */
+    public static function isAdminReviewRequired(array $result): bool
+    {
+        $candidateId = filter_var($result['candidate_id'] ?? null, FILTER_VALIDATE_INT);
+        $similarity = $result['similarity'] ?? null;
+        return ($result['status'] ?? null) === 'REVIEW_REQUIRED'
+            && ($result['manual_review_available'] ?? false) === true
+            && in_array((string)($result['reason'] ?? ''), [
+                'THRESHOLD_NOT_CALIBRATED',
+                'CALIBRATION_REPORT_MISSING',
+                'CALIBRATION_DATA_INSUFFICIENT',
+                'CALIBRATION_TARGETS_NOT_MET',
+            ], true)
+            && is_int($candidateId) && $candidateId > 0
+            && is_numeric($similarity) && is_finite((float)$similarity)
+            && (float)$similarity >= -1.0 && (float)$similarity <= 1.0;
+    }
+
+    /** Bind Admin approval to the exact fresh gallery result shown in the session. */
+    public static function reviewMatches(array $approved, array $current): bool
+    {
+        $approvedSimilarity = $approved['similarity'] ?? null;
+        $currentSimilarity = $current['similarity'] ?? null;
+        return self::isAdminReviewRequired($current)
+            && (int)($approved['candidate_id'] ?? 0) === (int)$current['candidate_id']
+            && (string)($approved['reason'] ?? '') === (string)$current['reason']
+            && is_numeric($approvedSimilarity) && is_finite((float)$approvedSimilarity)
+            && is_numeric($currentSimilarity)
+            && abs((float)$approvedSimilarity - (float)$currentSimilarity) <= 1e-9;
+    }
+
     public function __construct(
         ?float $threshold = null,
         ?bool $thresholdValidated = null,
@@ -74,8 +108,14 @@ final class FaceDuplicateChecker
         );
         $this->thresholdValidated = $thresholdValidated
             ?? getenv('AI1_DUPLICATE_FACE_THRESHOLD_VALIDATED') === '1';
-        $this->modelName = $modelName ?? (getenv('AI1_DUPLICATE_FACE_MODEL') ?: '');
-        $this->aggregation = $aggregation ?? (getenv('AI1_DUPLICATE_FACE_AGGREGATION') ?: '');
+        $activeProfile = strtolower(trim((string)(getenv('FACE_MODEL') ?: 'finetuned')));
+        $profileModel = match ($activeProfile) {
+            'finetuned' => 'buffalo_l_finetuned',
+            'original' => 'buffalo_l',
+            default => '',
+        };
+        $this->modelName = $modelName ?? (getenv('AI1_DUPLICATE_FACE_MODEL') ?: $profileModel);
+        $this->aggregation = $aggregation ?? (getenv('AI1_DUPLICATE_FACE_AGGREGATION') ?: 'max_5x5_cosine');
         if ($calibrationReport !== null) {
             $this->calibrationReport = $calibrationReport;
             $this->calibrationReportError = '';
@@ -136,10 +176,6 @@ final class FaceDuplicateChecker
                 }
             }
             $configurationError = $this->thresholdConfigurationError();
-            if ($configurationError !== null) {
-                return $this->unavailable($configurationError);
-            }
-
             $best = null;
             foreach ($groups as $otherEmployeeId => $group) {
                 $employeeScore = -INF;
@@ -162,6 +198,43 @@ final class FaceDuplicateChecker
 
             if ($best === null) {
                 return $this->unavailable('GALLERY_EMPTY');
+            }
+            if ($this->modelName === 'buffalo_l_finetuned'
+                && $this->aggregation === 'max_5x5_cosine'
+                && $best['similarity'] >= self::FINE_TUNED_OBSERVED_DUPLICATE_HARD_BLOCK_SCORE) {
+                return [
+                    'status' => 'SUSPECTED_DUPLICATE',
+                    'code' => 'OBSERVED_DUPLICATE_HARD_BLOCK',
+                    'reason' => 'KNOWN_DUPLICATE_SCORE_FLOOR',
+                    'message' => 'Điểm trùng đạt mốc của một trường hợp cùng người đã xác nhận; không cho phép lưu sang mã nhân viên khác.',
+                    'candidate_id' => $best['candidate_id'],
+                    'candidate_name' => $best['candidate_name'],
+                    'similarity' => (float)$best['similarity'],
+                    'threshold' => self::FINE_TUNED_OBSERVED_DUPLICATE_HARD_BLOCK_SCORE,
+                    'threshold_source' => 'observed_same_person_case_cosine_0.6891_lower_rounding_bound',
+                    'threshold_calibrated' => false,
+                    'manual_review_available' => false,
+                    'model' => $this->modelName,
+                    'aggregation' => $this->aggregation,
+                ];
+            }
+            if ($configurationError !== null) {
+                if ($this->supportsManualReview($configurationError)) {
+                    return [
+                        'status' => 'REVIEW_REQUIRED',
+                        'code' => 'ADMIN_REVIEW_REQUIRED',
+                        'reason' => $configurationError,
+                        'message' => 'Đã so sánh với gallery; cần Admin xem kết quả vì chưa đủ hiệu chuẩn ngưỡng.',
+                        'candidate_id' => $best['candidate_id'],
+                        'candidate_name' => $best['candidate_name'],
+                        'similarity' => (float)$best['similarity'],
+                        'threshold' => null,
+                        'manual_review_available' => true,
+                        'model' => $this->modelName,
+                        'aggregation' => $this->aggregation,
+                    ];
+                }
+                return $this->unavailable($configurationError);
             }
             if ($best['similarity'] >= $this->threshold) {
                 return [
@@ -202,7 +275,20 @@ final class FaceDuplicateChecker
             'candidate_name' => null,
             'similarity' => null,
             'threshold' => null,
+            'manual_review_available' => false,
         ];
+    }
+
+    private function supportsManualReview(string $reason): bool
+    {
+        return in_array($reason, [
+            'THRESHOLD_NOT_CALIBRATED',
+            'CALIBRATION_REPORT_MISSING',
+            'CALIBRATION_DATA_INSUFFICIENT',
+            'CALIBRATION_TARGETS_NOT_MET',
+        ], true)
+            && in_array($this->modelName, ['buffalo_l', 'buffalo_l_finetuned'], true)
+            && $this->aggregation === 'max_5x5_cosine';
     }
 
     private function thresholdConfigurationError(): ?string
@@ -216,7 +302,7 @@ final class FaceDuplicateChecker
         if (!$this->thresholdValidated) {
             return 'THRESHOLD_NOT_CALIBRATED';
         }
-        if ($this->modelName !== 'buffalo_l') {
+        if (!in_array($this->modelName, ['buffalo_l', 'buffalo_l_finetuned'], true)) {
             return 'MODEL_MISMATCH';
         }
         if ($this->aggregation !== 'max_5x5_cosine') {
@@ -228,7 +314,7 @@ final class FaceDuplicateChecker
 
         $report = $this->calibrationReport;
         if (($report['validated'] ?? false) !== true
-            || ($report['model'] ?? null) !== 'buffalo_l'
+            || ($report['model'] ?? null) !== $this->modelName
             || ($report['aggregation'] ?? null) !== 'max_5x5_cosine'
             || (int)($report['version'] ?? 0) !== 1) {
             return 'CALIBRATION_REPORT_INVALID';

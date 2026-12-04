@@ -23,10 +23,19 @@ final class AttendanceTimePolicy
         if ($checkIn === null || $checkIn === '') return ['entry' => 'Chưa chấm công', 'exit' => '--', 'overall' => 'Chưa chấm công'];
         $timezone = new DateTimeZone('Asia/Ho_Chi_Minh');
         $entryAt = new DateTimeImmutable($checkIn, $timezone);
-        $startAt = $shiftStart === null ? null : new DateTimeImmutable($entryAt->format('Y-m-d') . ' ' . substr($shiftStart, 0, 8), $timezone);
+        $startTime = $shiftStart === null ? null : substr($shiftStart, 0, 8);
+        $endTime = $shiftEnd === null ? null : substr($shiftEnd, 0, 8);
+        $overnight = $startTime !== null && $endTime !== null && $endTime <= $startTime;
+        $shiftDate = new DateTimeImmutable($entryAt->format('Y-m-d'), $timezone);
+        // A check-in after midnight belongs to the previous day's overnight shift
+        // when its local clock time is still before that shift's end.
+        if ($overnight && $entryAt->format('H:i:s') < $endTime) {
+            $shiftDate = $shiftDate->modify('-1 day');
+        }
+        $startAt = $startTime === null ? null : new DateTimeImmutable($shiftDate->format('Y-m-d') . ' ' . $startTime, $timezone);
         $endAt = null;
-        if ($shiftEnd !== null && $startAt !== null) {
-            $endAt = new DateTimeImmutable($entryAt->format('Y-m-d') . ' ' . substr($shiftEnd, 0, 8), $timezone);
+        if ($endTime !== null && $startAt !== null) {
+            $endAt = new DateTimeImmutable($shiftDate->format('Y-m-d') . ' ' . $endTime, $timezone);
             if ($endAt <= $startAt) $endAt = $endAt->modify('+1 day');
         }
         $earlyMinutes = max(0, min(180, $earlyMinutes));

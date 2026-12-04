@@ -16,14 +16,13 @@
     const captureButton = root.querySelector('[data-face-capture]');
     const manualFallbackButton = root.querySelector('[data-face-manual-fallback]');
     const terminalLink = root.querySelector('[data-face-terminal-link]');
-    const camera = root.querySelector('[data-face-camera]');
-    const cameraEmpty = root.querySelector('[data-face-camera-empty]');
-    const cameraRetryButton = root.querySelector('[data-face-camera-retry]');
-    const cameraWrap = root.querySelector('.face-enrollment-camera-wrap');
     const stepLabel = root.querySelector('[data-face-step]');
     const feedback = root.querySelector('[data-face-feedback]');
     const poseList = root.querySelector('[data-face-pose-list]');
     const guide = root.querySelector('[data-face-guide]');
+    const setGuideState = (state) => {
+        if (guide) guide.dataset.state = state;
+    };
     const thumbnails = [...root.querySelectorAll('[data-pose-thumb]')];
     const enrollmentUi = window.AI1EnrollmentUI;
     const result = section.querySelector('[data-face-result]');
@@ -45,13 +44,9 @@
     let running = false;
     let busy = false;
     let poseTimer = null;
-    let frameTimer = null;
-    let cameraEnabled = false;
-    let cameraFetchBusy = false;
-    let cameraRetryDelay = 1500;
-    let cameraObjectUrl = null;
     let activeMode = 'AUTO';
     let duplicateCheckStatus = null;
+    let duplicateCheckResult = null;
     let demoDuplicateBypassAvailable = false;
     let enrollmentSessionOpen = false;
     let startRequestPending = false;
@@ -137,29 +132,32 @@
     };
 
     const duplicateUnavailableReason = (reason) => ({
-        THRESHOLD_NOT_CALIBRATED: 'chưa thể kiểm tra khuôn mặt trùng an toàn.',
-        THRESHOLD_MISSING: 'chưa thể kiểm tra khuôn mặt trùng an toàn.',
-        THRESHOLD_INVALID: 'chưa thể kiểm tra khuôn mặt trùng an toàn.',
-        THRESHOLD_NOT_VALIDATED: 'chưa thể kiểm tra khuôn mặt trùng an toàn.',
-        CALIBRATION_REPORT_MISSING: 'chưa thể kiểm tra khuôn mặt trùng an toàn.',
-        CALIBRATION_REPORT_INVALID: 'chưa thể kiểm tra khuôn mặt trùng an toàn.',
-        CALIBRATION_DATA_INSUFFICIENT: 'chưa thể kiểm tra khuôn mặt trùng an toàn.',
-        CALIBRATION_TARGETS_NOT_MET: 'chưa thể kiểm tra khuôn mặt trùng an toàn.',
-        CALIBRATION_CONFIG_MISMATCH: 'chưa thể kiểm tra khuôn mặt trùng an toàn.',
-        MODEL_MISMATCH: 'chưa thể kiểm tra khuôn mặt trùng an toàn.',
-        AGGREGATION_MISMATCH: 'chưa thể kiểm tra khuôn mặt trùng an toàn.',
-        INCOMPLETE_GALLERY: 'chưa thể kiểm tra khuôn mặt trùng an toàn.',
-        GALLERY_UNAVAILABLE: 'chưa thể kiểm tra khuôn mặt trùng an toàn.',
-        GALLERY_ENROLLMENT_LOCK_UNAVAILABLE: 'chưa thể kiểm tra khuôn mặt trùng an toàn.',
-        INVALID_OR_UNREADABLE_EMBEDDING: 'chưa thể kiểm tra khuôn mặt trùng an toàn.',
-        INVALID_GALLERY_DIMENSION: 'chưa thể kiểm tra khuôn mặt trùng an toàn.',
-        INVALID_GALLERY_IDENTITY: 'chưa thể kiểm tra khuôn mặt trùng an toàn.',
+        THRESHOLD_NOT_CALIBRATED: 'chưa có ngưỡng chống trùng được hiệu chuẩn cho model Fine-tuned.',
+        THRESHOLD_MISSING: 'chưa có ngưỡng chống trùng được hiệu chuẩn cho model Fine-tuned.',
+        THRESHOLD_INVALID: 'ngưỡng chống trùng không hợp lệ.',
+        THRESHOLD_NOT_VALIDATED: 'ngưỡng chống trùng chưa được xác nhận.',
+        MODEL_MISMATCH: 'cấu hình chống trùng chưa khớp model Fine-tuned.',
+        AGGREGATION_MISMATCH: 'cấu hình so sánh mẫu chống trùng không khớp.',
+        CALIBRATION_REPORT_MISSING: 'chưa có báo cáo hiệu chuẩn chống trùng cho model Fine-tuned.',
+        CALIBRATION_REPORT_INVALID: 'báo cáo hiệu chuẩn chống trùng không hợp lệ.',
+        CALIBRATION_CONFIG_MISMATCH: 'cấu hình hiệu chuẩn chống trùng không khớp.',
+        CALIBRATION_TARGETS_NOT_MET: 'hiệu chuẩn chống trùng chưa đạt mục tiêu an toàn.',
+        CALIBRATION_DATA_INSUFFICIENT: 'chưa đủ dữ liệu để hiệu chuẩn chống trùng.',
+        INCOMPLETE_GALLERY: 'gallery có nhân viên chưa đủ 5 mẫu để đối chiếu.',
+        GALLERY_UNAVAILABLE: 'gallery Fine-tuned hiện chưa thể đối chiếu.',
+        GALLERY_ENROLLMENT_LOCK_UNAVAILABLE: 'không thể khóa gallery trong lúc kiểm tra trùng.',
+        INVALID_OR_UNREADABLE_EMBEDDING: 'có embedding không hợp lệ hoặc không đọc được.',
+        INVALID_GALLERY_DIMENSION: 'gallery có vector không đúng 512 chiều.',
+        INVALID_GALLERY_IDENTITY: 'gallery có mã nhân viên không hợp lệ.',
     }[reason] || '');
 
-    const canSaveCurrentBatch = () => duplicateCheckStatus === 'CLEAR'
-        || (demoDuplicateBypassAvailable && duplicateCheckStatus === 'CHECK_UNAVAILABLE');
-
+    const canSaveCurrentBatch = () => captured === poses.length && (
+        duplicateCheckStatus === 'CLEAR'
+        || duplicateCheckStatus === 'REVIEW_REQUIRED'
+        || duplicateCheckStatus === 'CHECK_UNAVAILABLE'
+    );
     const renderDuplicateCheck = (check, demoBypassEnabled = false) => {
+        duplicateCheckResult = check || null;
         duplicateCheckStatus = check?.status || 'CHECK_UNAVAILABLE';
         const demoReasonAllowed = check?.reason === 'THRESHOLD_NOT_CALIBRATED';
         demoDuplicateBypassAvailable = Boolean(
@@ -168,8 +166,27 @@
         completeButton.disabled = !canSaveCurrentBatch();
 
         if (duplicateCheckStatus === 'CLEAR') {
-            guide.dataset.state = 'ready';
-            feedback.textContent = 'Không phát hiện khuôn mặt trùng. Có thể lưu 5 ảnh.';
+            setGuideState('ready');
+            feedback.textContent = 'Không phát hiện khuôn mặt trùng theo ngưỡng đã hiệu chuẩn. Có thể lưu 5 ảnh.';
+            completeButton.textContent = 'Lưu 5 mẫu';
+            completeButton.title = feedback.textContent;
+            return;
+        }
+
+        if (duplicateCheckStatus === 'REVIEW_REQUIRED') {
+            const candidateId = Number(check.candidate_id);
+            const employeeCode = Number.isInteger(candidateId) && candidateId > 0
+                ? 'NV' + String(candidateId).padStart(3, '0')
+                : 'nhân viên khác';
+            const candidateName = check.candidate_name ? ' · ' + check.candidate_name : '';
+            const similarity = Number(check.similarity);
+            const score = Number.isFinite(similarity) ? similarity.toFixed(4) : 'không có';
+            setGuideState('warning');
+            feedback.textContent = 'AI đã so sánh 5 mẫu với gallery Fine-tuned. Mẫu gần nhất: '
+                + employeeCode + candidateName + '; cosine ' + score
+                + ' (không phải xác suất). Chưa có ngưỡng chuẩn nên AI không kết luận trùng hay không. '
+                + 'Admin hãy kiểm tra hồ sơ nhân viên đối chiếu trước khi xác nhận lưu.';
+            completeButton.textContent = 'Kiểm tra & lưu 5 mẫu';
             completeButton.title = feedback.textContent;
             return;
         }
@@ -180,31 +197,33 @@
                 ? 'NV' + String(candidateId).padStart(3, '0')
                 : 'nhân viên khác';
             const candidateName = check.candidate_name ? ' · ' + check.candidate_name : '';
-            guide.dataset.state = 'fail';
-            feedback.textContent = 'Phát hiện khuôn mặt có khả năng trùng với nhân viên '
-                + employeeCode + candidateName + '. Vui lòng kiểm tra trước khi đăng ký; lưu đang bị chặn.';
+            const similarity = Number(check.similarity);
+            const score = Number.isFinite(similarity) ? similarity.toFixed(4) : 'không có';
+            setGuideState('fail');
+            feedback.textContent = check.code === 'OBSERVED_DUPLICATE_HARD_BLOCK'
+                ? 'Khuôn mặt nghi trùng với ' + employeeCode + candidateName + '; cosine ' + score
+                    + '. Điểm này chạm mốc chặn trùng đã ghi nhận. Không thể xác nhận để lưu sang nhân viên khác.'
+                : 'Ngưỡng chống trùng đã hiệu chuẩn cho thấy khả năng trùng với '
+                    + employeeCode + candidateName + '; cosine ' + score + '. Không thể lưu mẫu trùng.';
+            completeButton.textContent = 'Đã chặn đăng ký trùng';
             completeButton.title = feedback.textContent;
             return;
         }
-
         if (demoDuplicateBypassAvailable) {
-            guide.dataset.state = 'warning';
+            setGuideState('warning');
             feedback.textContent = 'Chế độ thử nghiệm: chưa thể kiểm tra khuôn mặt trùng. Cần xác nhận trước khi tiếp tục lưu.';
             completeButton.title = feedback.textContent;
             return;
         }
 
         const detail = duplicateUnavailableReason(check?.reason);
-        guide.dataset.state = 'fail';
-        feedback.textContent = 'Chưa thể kiểm tra khuôn mặt trùng an toàn. Các ảnh vẫn được giữ; thao tác lưu đang tạm dừng. '
-            + (detail ? 'Vui lòng liên hệ quản trị viên.' : '');
+        setGuideState('fail');
+        feedback.textContent = `${detail || 'Chưa thể kiểm tra khuôn mặt trùng an toàn.'} Năm ảnh vẫn được giữ. Bấm thử lại để chạy lại kiểm tra; hệ thống vẫn không lưu nếu AI hoặc gallery chưa kiểm tra được.`;
+        completeButton.textContent = 'Thử kiểm tra lại';
         completeButton.title = feedback.textContent;
     };
 
     const showCompletedReview = (duplicateCheck, demoBypassEnabled = false) => {
-        if (cameraWrap) cameraWrap.hidden = true;
-        setCamera(false);
-        if (cameraEmpty) cameraEmpty.hidden = true;
         captureButton.hidden = true;
         manualFallbackButton.hidden = true;
         terminalLink.hidden = true;
@@ -216,8 +235,8 @@
     const renderStep = () => {
         const step = poses[captured];
         stepLabel.textContent = step
-            ? `Bước ${captured + 1}/5 · ${step.label}`
-            : 'Đã hoàn tất 5/5 góc';
+            ? `Tiến độ thu mẫu ${captured + 1}/5`
+            : 'Đã hoàn tất 5/5 mẫu';
         [...poseList.children].forEach((item, index) => {
             item.classList.toggle('is-complete', index < captured);
             item.classList.toggle('is-active', index === captured && captured < poses.length);
@@ -244,119 +263,16 @@
         indexes.forEach(showCapturedThumbnail);
     };
 
-    const scheduleCameraRefresh = (delay) => {
-        window.clearTimeout(frameTimer);
-        frameTimer = cameraEnabled ? window.setTimeout(refreshCameraFrame, delay) : null;
-    };
-
-    const explainCameraError = (message) => {
-        camera.hidden = true;
-        cameraEmpty.hidden = false;
-        cameraEmpty.textContent = friendlyMessage(message, 'Camera chưa sẵn sàng. Hãy thử kết nối lại hoặc báo quản trị viên.');
-        if (cameraRetryButton) cameraRetryButton.hidden = false;
-        cameraRetryDelay = Math.min(Math.max(cameraRetryDelay * 2, 1500), 8000);
-        scheduleCameraRefresh(cameraRetryDelay);
-    };
-
-    const refreshCameraFrame = async () => {
-        if (!cameraEnabled || cameraFetchBusy) return;
-        cameraFetchBusy = true;
-        try {
-            const response = await fetch(`/?action=face_camera_frame&ts=${Date.now()}`, {
-                credentials: 'same-origin',
-                cache: 'no-store',
-                headers: { Accept: 'image/jpeg, application/json' },
-            });
-            if (!cameraEnabled) return;
-            if (!response.ok) {
-                let message = `Không thể nhận hình ảnh từ camera (${response.status}).`;
-                try {
-                    const payload = await response.json();
-                    if (payload.message) message = payload.message;
-                } catch { /* Keep the HTTP status as the diagnostic. */ }
-                throw new Error(message);
-            }
-            const contentType = (response.headers.get('content-type') || '').toLowerCase();
-            if (contentType.includes('text/html')) {
-                throw new Error('Phiên Admin đã hết hạn hoặc chưa đăng nhập; hãy đăng nhập lại rồi thử kết nối camera.');
-            }
-            if (!contentType.includes('image/jpeg')) {
-                throw new Error('Camera chưa gửi được hình ảnh hợp lệ. Hãy thử kết nối lại.');
-            }
-            const blob = await response.blob();
-            if (!blob.size) throw new Error('Camera chưa gửi được hình ảnh. Hãy thử kết nối lại.');
-            const nextUrl = URL.createObjectURL(blob);
-            const previousUrl = cameraObjectUrl;
-            camera.onload = () => {
-                if (previousUrl) URL.revokeObjectURL(previousUrl);
-                cameraObjectUrl = nextUrl;
-                if (!cameraEnabled) {
-                    URL.revokeObjectURL(nextUrl);
-                    cameraObjectUrl = null;
-                    return;
-                }
-                camera.hidden = false;
-                cameraEmpty.hidden = true;
-                if (cameraRetryButton) cameraRetryButton.hidden = true;
-                cameraRetryDelay = 750;
-                scheduleCameraRefresh(250);
-            };
-            camera.onerror = () => {
-                URL.revokeObjectURL(nextUrl);
-                if (!cameraEnabled) return;
-                if (cameraObjectUrl === nextUrl) cameraObjectUrl = null;
-                explainCameraError('Đã nhận hình ảnh nhưng trình duyệt không mở được. Hãy thử kết nối lại.');
-            };
-            camera.src = nextUrl;
-        } catch (error) {
-            if (!cameraEnabled) return;
-            explainCameraError(error instanceof Error ? error.message : 'Không thể đọc frame từ Camera Relay.');
-        } finally {
-            cameraFetchBusy = false;
-        }
-    };
-
-    const setCamera = (enabled) => {
-        cameraEnabled = Boolean(enabled);
-        window.clearTimeout(frameTimer);
-        frameTimer = null;
-        if (!cameraEnabled) {
-            camera.hidden = true;
-            cameraEmpty.hidden = false;
-            if (cameraRetryButton) cameraRetryButton.hidden = true;
-            camera.removeAttribute('src');
-            if (cameraObjectUrl) URL.revokeObjectURL(cameraObjectUrl);
-            cameraObjectUrl = null;
-            return;
-        }
-        camera.hidden = true;
-        cameraEmpty.hidden = false;
-        cameraEmpty.textContent = 'Đang kết nối camera...';
-        if (cameraRetryButton) cameraRetryButton.hidden = true;
-        cameraRetryDelay = 750;
-        void refreshCameraFrame();
-    };
-
-    if (cameraRetryButton) {
-        cameraRetryButton.addEventListener('click', () => {
-            if (!cameraEnabled) return;
-            window.clearTimeout(frameTimer);
-            cameraRetryDelay = 750;
-            void refreshCameraFrame();
-        });
-    }
     const inspectPose = async () => {
         if (!running || busy) return;
         busy = true;
         try {
             const { response, payload } = await post('face_enrollment_pose');
             if (!response.ok || !payload.success) {
-                guide.dataset.state = 'fail';
+                setGuideState('fail');
                 const stable = Number(payload.stable_frame_count || 0);
                 const required = Number(payload.stable_frames_required || (activeMode === 'AUTO' ? 5 : 8));
-                const detected = poseName(payload.current_pose);
-                const quality = payload.quality_ok === false ? 'Ảnh chưa đạt yêu cầu' : 'Đang kiểm tra ảnh';
-                feedback.textContent = `${poses[captured]?.label || 'Hướng hiện tại'} · phát hiện ${detected} · ${quality} · ${friendlyMessage(payload.reason || payload.message, 'Chưa thể kiểm tra ảnh. Vui lòng thử lại.')}`;
+                feedback.textContent = `Kiosk đang kiểm tra ảnh · đã thu ${captured}/5 mẫu. ${friendlyMessage(payload.reason || payload.message, 'Chưa nhận được trạng thái mới từ Kiosk.')}`;
                 return;
             }
             const newCaptured = Number(payload.captured ?? captured);
@@ -369,11 +285,11 @@
 
             if (payload.state === 'MANUAL_FALLBACK') {
                 stopPosePolling();
-                guide.dataset.state = 'fail';
+                setGuideState('fail');
                 captureButton.hidden = true;
                 manualFallbackButton.hidden = false;
                 completeButton.hidden = true;
-                feedback.textContent = `${friendlyMessage(payload.reason, 'Chụp tự động đã tạm dừng.')} Bạn có thể tiếp tục chụp từng hướng.`;
+                feedback.textContent = 'Tự động đã tạm dừng. Hướng dẫn và khung hình đang ở Kiosk; Admin có thể tiếp tục bằng cách chụp thủ công.';
                 return;
             }
 
@@ -383,36 +299,31 @@
                 // image now that hydrateAutoSamples() has completed.
                 showCapturedThumbnails(captured, captured, true);
                 stopPosePolling();
-                guide.dataset.state = 'ready';
+                setGuideState('ready');
                 showCompletedReview(payload.duplicate_check, payload.demo_duplicate_bypass_enabled);
                 return;
             }
 
             if (payload.auto_captured) {
-                guide.dataset.state = 'ready';
-                feedback.textContent = `${payload.instruction || 'Đã tự động chụp.'} Bước ${captured + 1}/5 · ${poses[captured].label}`;
+                setGuideState('ready');
+                feedback.textContent = `Đã thu ${captured}/5 mẫu. Hướng dẫn bước tiếp theo đang hiển thị trên Kiosk.`;
                 return;
             }
 
             const stable = Number(payload.stable_frame_count || 0);
             const required = Number(payload.stable_frames_required || (activeMode === 'AUTO' ? 5 : 8));
-            const instruction = payload.instruction || 'Đang kiểm tra hướng khuôn mặt.';
             const expected = poses[captured]?.label || 'Hoàn tất 5 góc';
-            const detected = poseName(payload.current_pose);
-            const quality = activeMode === 'MANUAL'
-                ? (payload.ready ? 'Ảnh đạt yêu cầu' : 'Ảnh chưa đạt yêu cầu')
-                : 'Đang chụp tự động';
-            guide.dataset.state = payload.ready ? 'ready' : 'adjust';
+            setGuideState(payload.ready ? 'ready' : 'adjust');
             if (activeMode === 'MANUAL') {
                 captureButton.hidden = !(payload.ready && stable >= required);
-                feedback.textContent = `${payload.ready ? 'Sẵn sàng chụp' : 'Chưa sẵn sàng'} · ${expected} · phát hiện ${detected} · ${quality} · ${instruction}`;
+                feedback.textContent = `${payload.ready ? 'Kiosk báo ảnh đạt yêu cầu' : 'Đang kiểm tra trên Kiosk'} · ${captured}/5 mẫu · dùng nút chụp khi sẵn sàng.`;
             } else {
                 captureButton.hidden = true;
-                feedback.textContent = `${expected} · ${quality} · ${instruction || 'Đang thu mẫu tự động.'} · mẫu ${captured}/5`;
+                feedback.textContent = `${expected} · đang thu mẫu tự động · ${captured}/5. Hướng dẫn trực tiếp nằm trên Kiosk.`;
             }
         } catch (error) {
-            guide.dataset.state = 'fail';
-                feedback.textContent = `Chưa sẵn sàng · ${friendlyMessage(error.message, 'Vui lòng thử lại hoặc báo quản lý.')}`;
+            setGuideState('fail');
+            feedback.textContent = `Kiosk chưa sẵn sàng · ${friendlyMessage(error.message, 'Vui lòng kiểm tra kết nối Kiosk.')}`;
         } finally {
             busy = false;
         }
@@ -422,7 +333,7 @@
         stopPosePolling();
         activeMode = mode;
         running = true;
-        poseTimer = window.setInterval(() => { void inspectPose(); }, mode === 'AUTO' ? 350 : 150);
+        poseTimer = window.setInterval(() => { void inspectPose(); }, mode === 'AUTO' ? 900 : 150);
         void inspectPose();
     };
 
@@ -442,20 +353,18 @@
         }
         captured = 0;
         duplicateCheckStatus = null;
-        if (cameraWrap) cameraWrap.hidden = false;
         renderStep();
-        guide.dataset.state = 'adjust';
+        setGuideState('adjust');
         if (!root.open) root.showModal();
         result.hidden = true;
-        setCamera(true);
         cancelButton.hidden = false;
         captureButton.hidden = true;
         manualFallbackButton.hidden = true;
         completeButton.hidden = true;
         completeButton.disabled = true;
         feedback.textContent = mode === 'AUTO'
-            ? 'Phiên đăng ký sẽ mở ở màn hình camera. Hệ thống tự chụp lần lượt 5 hướng.'
-            : 'Làm theo hướng dẫn cho từng góc. Khi ảnh đạt yêu cầu, chọn “Chụp hướng hiện tại”.';
+            ? 'Đang thu mẫu theo hướng dẫn trên Kiosk. Admin có thể theo dõi tiến độ và ảnh tạm tại đây.'
+            : 'Hướng dẫn góc hiển thị trên Kiosk. Admin bấm chụp khi Kiosk báo đúng góc.';
         startPosePolling(mode);
     };
 
@@ -470,13 +379,24 @@
         if (!root.open) root.showModal();
         const terminalWindow = window.open('about:blank', `attendance-terminal-${root.dataset.deviceId || 'device'}`);
         try {
-            showResult('Đang kết nối camera. Lần mở đầu có thể mất vài giây.', 'info');
+            showResult('Đang mở Kiosk để kết nối camera. Lần mở đầu có thể mất vài giây.', 'info');
             await beginEnrollment(selectedMode, terminalWindow);
         } catch (error) {
-            if (terminalWindow && !terminalWindow.closed) terminalWindow.close();
-            if (root.open) root.close();
-            setCamera(false);
-            showResult(friendlyMessage(error.message, 'Không thể bắt đầu đăng ký. Vui lòng thử lại hoặc báo quản lý.'), 'error');
+            const message = friendlyMessage(error.message, 'Không thể bắt đầu đăng ký. Vui lòng thử lại hoặc báo quản lý.');
+            if (enrollmentSessionOpen) {
+                // If the server accepted the start request, keep that session and
+                // recover the monitor instead of closing the Kiosk and orphaning it.
+                if (!root.open) root.showModal();
+                if (terminalWindow && !terminalWindow.closed && terminalLink.href) {
+                    terminalWindow.location = terminalLink.href;
+                }
+                startPosePolling(selectedMode);
+                showResult(`Phiên đăng ký đã bắt đầu; đang khôi phục theo dõi. ${message}`, 'warning');
+            } else {
+                if (terminalWindow && !terminalWindow.closed) terminalWindow.close();
+                if (root.open) root.close();
+                showResult(message, 'error');
+            }
         } finally {
             startRequestPending = false;
             if (dialogCloseButton) dialogCloseButton.disabled = false;
@@ -499,7 +419,7 @@
                 stopPosePolling();
                 showCompletedReview(payload.duplicate_check, payload.demo_duplicate_bypass_enabled);
             } else {
-                feedback.textContent = `Đã ghi nhận ${captured}/5 ảnh · Hướng tiếp theo: ${poses[captured].label}`;
+                feedback.textContent = `Đã ghi nhận ${captured}/5 ảnh. Hướng dẫn bước tiếp theo đang hiển thị trên Kiosk.`;
             }
         } catch (error) {
             feedback.textContent = friendlyMessage(error.message, 'Không thể chụp hướng này. Vui lòng thử lại.');
@@ -515,7 +435,11 @@
             modeSelect.value = 'MANUAL';
             await beginEnrollment('MANUAL');
         } catch (error) {
-            showResult(friendlyMessage(error.message, 'Không thể tiếp tục đăng ký. Vui lòng thử lại hoặc báo quản lý.'), 'error');
+            const reviewRequired = error.duplicateCheck?.status === 'REVIEW_REQUIRED';
+            showResult(
+                friendlyMessage(error.message, 'Không thể lưu ảnh khuôn mặt. Các ảnh đã chụp vẫn được giữ để thử lại.'),
+                reviewRequired ? 'warning' : 'error'
+            );
         } finally {
             manualFallbackButton.disabled = false;
         }
@@ -525,6 +449,24 @@
         if (completeBusy || completeButton.disabled || completeButton.hidden) return;
         completeBusy = true;
         const confirmDemoUnverified = demoDuplicateBypassAvailable;
+        const confirmDuplicateReview = duplicateCheckStatus === 'REVIEW_REQUIRED';
+        if (confirmDuplicateReview) {
+            const check = duplicateCheckResult || {};
+            const candidateId = Number(check.candidate_id);
+            const candidateCode = Number.isInteger(candidateId) && candidateId > 0
+                ? 'NV' + String(candidateId).padStart(3, '0')
+                : 'nhân viên khác';
+            const score = Number.isFinite(Number(check.similarity))
+                ? Number(check.similarity).toFixed(4)
+                : 'không có';
+            const confirmMessage = 'AI đã so sánh với gallery nhưng chưa có ngưỡng chống trùng chuẩn. Mẫu gần nhất là '
+                + candidateCode + (check.candidate_name ? ' · ' + check.candidate_name : '')
+                + ', cosine ' + score + '. Hãy kiểm tra hồ sơ nhân viên này. Chỉ xác nhận nếu bạn đã kiểm tra hồ sơ và chắc chắn người đăng ký khác người trong hồ sơ đối chiếu. Nếu là cùng người hoặc còn nghi ngờ, hãy hủy. Bạn có xác nhận lưu không?';
+            if (!window.confirm(confirmMessage)) {
+                completeBusy = false;
+                return;
+            }
+        }
         if (confirmDemoUnverified && !window.confirm(
             'Chế độ thử nghiệm: hiện chưa thể kiểm tra khuôn mặt trùng. Bạn có xác nhận tiếp tục lưu 5 ảnh khuôn mặt cho nhân viên này không?'
         )) {
@@ -533,9 +475,10 @@
         }
         completeButton.disabled = true;
         try {
-            const { response, payload } = await post('face_enrollment_complete', confirmDemoUnverified
-                ? { confirm_demo_unverified: '1' }
-                : {});
+            const values = {};
+            if (confirmDemoUnverified) values.confirm_demo_unverified = '1';
+            if (confirmDuplicateReview) values.confirm_duplicate_review = '1';
+            const { response, payload } = await post('face_enrollment_complete', values);
             if (!response.ok || !payload.success) {
                 if (payload.duplicate_check) {
                     renderDuplicateCheck(
@@ -551,11 +494,12 @@
             showResult(payload.demo_duplicate_check_skipped
                 ? friendlyMessage(payload.message, 'Ảnh đã lưu, nhưng dịch vụ nhận diện chưa sẵn sàng. Hãy liên hệ quản trị viên.')
                 : (payload.gallery_updated
-                ? 'Đã đăng ký 5 ảnh khuôn mặt.'
+                ? (payload.manual_duplicate_review_confirmed
+                    ? 'Đã lưu 5 ảnh sau khi Admin xác nhận kết quả so sánh.'
+                    : 'Đã đăng ký 5 ảnh khuôn mặt.')
                 : 'Đã lưu 5 ảnh khuôn mặt, nhưng dịch vụ nhận diện chưa cập nhật. Nhận diện đang tạm dừng; hãy liên hệ quản trị viên.'),
                 payload.demo_duplicate_check_skipped || !payload.gallery_updated ? 'warning' : 'success');
             stopPosePolling();
-            setCamera(false);
             if (root.open) root.close();
             setTimeout(() => window.location.reload(), 900);
         } catch (error) {
@@ -581,13 +525,11 @@
             return;
         } else {
             stopPosePolling();
-            setCamera(false);
             root.close();
         }
     });
     root.addEventListener('close', () => {
         stopPosePolling();
-        setCamera(false);
     });
 
     cancelButton.addEventListener('click', async () => {
@@ -598,9 +540,8 @@
             showResult(`${friendlyMessage(error.message, 'Không thể hủy phiên đăng ký.')} Hãy thử lại.`, 'error');
             return;
         }
-        setCamera(false);
         if (root.open) root.close();
-        guide.dataset.state = 'adjust';
+        setGuideState('adjust');
         thumbnails.forEach((figure) => figure.querySelector('img')?.removeAttribute('src'));
         thumbnails.forEach((figure) => figure.classList.remove('is-complete'));
         showResult('Đã hủy phiên. Chưa có mẫu nào được lưu.', 'info');
@@ -653,8 +594,7 @@
             enrollmentSessionOpen = true;
             if (!root.open) root.showModal();
             result.hidden = true;
-            if (cameraWrap) cameraWrap.hidden = false;
-            cancelButton.hidden = false;
+                cancelButton.hidden = false;
             captureButton.hidden = true;
             manualFallbackButton.hidden = true;
             terminalLink.href = `/?action=man-hinh-cham-cong&device_id=${encodeURIComponent(root.dataset.deviceId || deviceSelect?.value || '')}`;
@@ -664,19 +604,17 @@
 
             if (payload.complete || payload.state === 'AWAITING_CONFIRMATION' || captured >= poses.length) {
                 stopPosePolling();
-                guide.dataset.state = 'ready';
+                setGuideState('ready');
                 showCompletedReview(payload.duplicate_check, payload.demo_duplicate_bypass_enabled);
                 return;
             }
 
-            guide.dataset.state = 'adjust';
-            feedback.textContent = `Đã khôi phục phiên đăng ký · ${captured}/5 ảnh. Có thể tiếp tục mà không mất ảnh đã chụp.`;
-            setCamera(true);
-            startPosePolling(mode);
+            setGuideState('adjust');
+            feedback.textContent = `Đã khôi phục phiên · ${captured}/5 ảnh. Hướng dẫn trực tiếp đang hiển thị trên Kiosk.`;
+                startPosePolling(mode);
         } catch (error) {
             showResult(friendlyMessage(error.message, 'Không thể khôi phục phiên đăng ký. Vui lòng bắt đầu lại.'), 'error');
         }
     };
     void restorePendingEnrollment();
 })();
-

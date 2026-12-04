@@ -22,6 +22,7 @@ $aiPayload = [];
 $aiThrows = false;
 $attendanceCalls = [];
 $attendancePayload = [];
+$attendanceIntent = null;
 $attendanceThrows = false;
 $evidenceJpeg = 'server-camera-jpeg';
 $service = new KioskAttendanceService(
@@ -29,8 +30,9 @@ $service = new KioskAttendanceService(
         if ($aiThrows) throw new RuntimeException('offline');
         return $aiPayload;
     },
-    static function (int $employeeId, int $deviceId, ?string $image) use (&$attendanceCalls, &$attendancePayload, &$attendanceThrows): array {
+    static function (int $employeeId, int $deviceId, ?string $image, string $intent = 'AUTO') use (&$attendanceCalls, &$attendancePayload, &$attendanceThrows, &$attendanceIntent): array {
         $attendanceCalls[] = [$employeeId, $deviceId, $image];
+        $attendanceIntent = $intent;
         if ($attendanceThrows) throw new RuntimeException('write failed');
         return $attendancePayload;
     },
@@ -64,23 +66,24 @@ assertSameValue('SUCCESS', $checkin['state'], 'Confirmed check-in');
 assertSameValue('checkin', $checkin['action'], 'Check-in event');
 assertSameValue('Nguyen Van A', $checkin['employee_name'], 'Check-in returns verified employee name');
 assertSameValue([7, 2, 'server-camera-jpeg'], $attendanceCalls[0], 'Server identity/device/evidence passed');
+assertSameValue('AUTO', $attendanceIntent, 'Kiosk delegates event selection to the server schedule');
 $passed++;
 
 // A no-shift response carries the backend employee name for the result card;
 // the primary identity remains numeric and the user-facing message omits the ID.
-$aiPayload = makeKioskRecognition(['recognized' => true, 'ma_nv' => 22, 'ho_ten' => 'Nguyễn Viết Thắng']);
+$aiPayload = makeKioskRecognition(['recognized' => true, 'ma_nv' => 900022, 'ho_ten' => 'Nhân viên kiểm thử']);
 $attendancePayload = ['status' => 'error', 'action' => 'error', 'message' => 'Nhân viên chưa được phân ca hôm nay'];
-$nv022 = $service->recordFromRecognitionSession(str_repeat('6', 32), 1, $session);
-assertSameValue([22, 1, 'server-camera-jpeg'], $attendanceCalls[count($attendanceCalls) - 1], 'NV022 numeric identity is passed to attendance');
-assertSameValue(22, $nv022['employee_id'], 'NV022 identity is retained in no-shift result');
-assertSameValue('Nguyễn Viết Thắng', $nv022['employee_name'], 'No-shift result carries verified employee name');
-assertSameValue('Bạn chưa được phân ca hôm nay. Vui lòng liên hệ quản lý.', $nv022['message'], 'No-shift message is user-facing');
-assertSameValue(false, str_contains($nv022['message'], 'NV022'), 'Employee code is not the main message');
+$testEmployee = $service->recordFromRecognitionSession(str_repeat('6', 32), 1, $session);
+assertSameValue([900022, 1, 'server-camera-jpeg'], $attendanceCalls[count($attendanceCalls) - 1], 'TEST022 numeric identity is passed to attendance');
+assertSameValue(900022, $testEmployee['employee_id'], 'TEST022 identity is retained in no-shift result');
+assertSameValue('Nhân viên kiểm thử', $testEmployee['employee_name'], 'No-shift result carries verified employee name');
+assertSameValue('Bạn chưa được phân ca hôm nay. Vui lòng liên hệ quản lý.', $testEmployee['message'], 'No-shift message is user-facing');
+assertSameValue(false, str_contains($testEmployee['message'], 'TEST022'), 'Employee code is not the main message');
 $passed++;
 
 $attendancePayload = ['status' => 'error', 'action' => 'error', 'message' => 'Chưa đến giờ chấm công'];
 $tooEarly = $service->recordFromRecognitionSession(str_repeat('7', 32), 1, $session);
-assertSameValue('Nguyễn Viết Thắng', $tooEarly['employee_name'], 'Too-early rejection carries verified name');
+assertSameValue('Nhân viên kiểm thử', $tooEarly['employee_name'], 'Too-early rejection carries verified name');
 assertSameValue('Chưa đến giờ chấm công. Vui lòng chờ đến giờ quy định.', $tooEarly['message'], 'Too-early message is clear');
 $attendancePayload = ['status' => 'error', 'action' => 'error', 'message' => 'Không có ca làm hợp lệ'];
 $invalidShift = $service->recordFromRecognitionSession(str_repeat('8', 32), 1, $session);
@@ -92,13 +95,21 @@ $attendancePayload = ['status' => 'success', 'action' => 'checkout', 'TenCa' => 
 $checkout = $service->recordFromRecognitionSession(str_repeat('e', 32), 2, $session);
 assertSameValue('SUCCESS', $checkout['state'], 'Confirmed check-out');
 assertSameValue('checkout', $checkout['action'], 'Check-out event');
+assertSameValue('AUTO', $attendanceIntent, 'Kiosk never accepts a client-selected checkout intent');
+$passed++;
+
+// Continuous camera recognition during an open work session must not toggle it to checkout.
+$attendancePayload = ['status' => 'success', 'action' => 'active'];
+$active = $service->recordFromRecognitionSession(str_repeat('a', 32), 2, $session);
+assertSameValue('ACTIVE_SESSION', $active['state'], 'Repeated check-in reports open session without checkout');
+assertSameValue('AUTO', $attendanceIntent, 'Repeated camera recognition remains schedule-driven');
 $passed++;
 
 // Existing completed attendance is reported as such, and failed writes are never success.
 $attendancePayload = ['status' => 'success', 'action' => 'completed'];
 $completed = $service->recordFromRecognitionSession(str_repeat('f', 32), 2, $session);
 assertSameValue('ALREADY_COMPLETED', $completed['state'], 'Completed attendance');
-assertSameValue('Nguyễn Viết Thắng', $completed['employee_name'], 'Completed result carries verified name');
+assertSameValue('Nhân viên kiểm thử', $completed['employee_name'], 'Completed result carries verified name');
 $attendancePayload = ['status' => 'error', 'action' => 'error', 'message' => 'write failed'];
 $failed = $service->recordFromRecognitionSession(str_repeat('1', 32), 2, $session);
 assertSameValue('RETRY', $failed['state'], 'Failed write is not success');

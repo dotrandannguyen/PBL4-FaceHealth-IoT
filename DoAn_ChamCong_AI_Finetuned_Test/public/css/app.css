@@ -1609,6 +1609,18 @@ h2 {
     background: #f2f4f7;
 }
 
+.work-session-kpi { border-top: 1px solid var(--border-soft); }
+.work-session-timeline { display: grid; gap: 3px; margin-top: 5px; color: var(--muted); font-size: 11px; line-height: 1.35; }
+.work-session-timeline span { width: fit-content; padding: 2px 6px; border-radius: 999px; background: #f1f5f9; }
+.work-session-timeline .is-overtime { background: #fff4df; color: #8a4b08; }
+.work-session-timeline .is-break { background: #f1f5f9; color: #64748b; font-style: italic; }
+.work-session-duration { min-width: 145px; color: var(--muted); font-size: 12px; line-height: 1.65; font-variant-numeric: tabular-nums; }
+.my-work-session-list { display: grid; gap: 10px; margin: 16px 0; }
+.my-work-session-row { display: grid; grid-template-columns: minmax(160px, 1fr) auto minmax(180px, 1.5fr); align-items: center; gap: 8px 16px; padding: 12px 14px; border: 1px solid var(--border-soft); border-radius: 10px; }
+.my-work-session-row .work-session-timeline { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 5px; }
+.dashboard-session-timeline { max-width: 250px; }
+@media (max-width: 640px) { .my-work-session-row { grid-template-columns: 1fr; } .my-work-session-row .work-session-timeline { grid-column: 1; } }
+
 .evidence-thumbnail-button:focus-visible {
     outline: 3px solid rgba(37, 99, 235, 0.35);
     outline-offset: 2px;
@@ -2235,7 +2247,7 @@ body.admin-page { min-height: 100vh; }
 .mobile-menu-button { display: none; width: 36px; height: 36px; place-items: center; color: #475467; background: #fff; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; }
 .admin-shell.is-collapsed { --sidebar-width: 76px; }
 .admin-shell.is-collapsed .sidebar-brand { justify-content: center; padding-inline: 0; }
-.admin-shell.is-collapsed .sidebar-brand-copy, .admin-shell.is-collapsed .sidebar-group-label, .admin-shell.is-collapsed .sidebar-link span, .admin-shell.is-collapsed .sidebar-bottom > span:last-child { display: none; }
+.admin-shell.is-collapsed .sidebar-brand-copy, .admin-shell.is-collapsed .sidebar-group-label, .admin-shell.is-collapsed .sidebar-link span { display: none; }
 .admin-shell.is-collapsed .sidebar-collapse-button { right: 7px; transform: rotate(180deg); }
 .admin-shell.is-collapsed .admin-nav { margin-top: 22px; }
 .admin-shell.is-collapsed .sidebar-link { justify-content: center; padding-inline: 0; }
@@ -2257,7 +2269,7 @@ body.admin-page { min-height: 100vh; }
     .admin-sidebar { position: fixed; left: 0; width: 276px; max-width: min(82vw, 320px); flex-basis: 276px; transform: translateX(-102%); box-shadow: none; transition: transform .2s ease; }
     .admin-shell.is-mobile-open .admin-sidebar { transform: translateX(0); box-shadow: 12px 0 28px rgba(16,24,40,.12); }
     .admin-shell.is-collapsed .sidebar-brand { justify-content: flex-start; padding: 2px 8px 15px; }
-    .admin-shell.is-collapsed .sidebar-brand-copy, .admin-shell.is-collapsed .sidebar-group-label, .admin-shell.is-collapsed .sidebar-link span, .admin-shell.is-collapsed .sidebar-bottom > span:last-child { display: initial; }
+    .admin-shell.is-collapsed .sidebar-brand-copy, .admin-shell.is-collapsed .sidebar-group-label, .admin-shell.is-collapsed .sidebar-link span { display: initial; }
     .admin-shell.is-collapsed .sidebar-link { justify-content: flex-start; padding-inline: 10px; }
     .admin-shell.is-collapsed .sidebar-link svg { flex-basis: 19px; width: 19px; height: 19px; }
     .admin-shell.is-collapsed .sidebar-collapse-button { right: 12px; transform: none; }
@@ -2354,17 +2366,18 @@ body.admin-page { min-height: 100vh; }
 button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible { outline:3px solid rgb(36 89 211 / 25%); outline-offset:2px; }
 .employee-table tbody tr:hover { background:#f8faff; }
 .table-scroll { max-width:100%; overscroll-behavior-x:contain; }
-.face-enrollment-dialog { width:min(900px,calc(100vw - 32px)); max-width:900px; max-height:min(92vh,900px); padding:0; overflow:auto; color:var(--text); background:#fff; border:1px solid var(--border); border-radius:14px; box-shadow:0 24px 64px rgb(16 24 40 / 24%); }
+.face-enrollment-dialog { width:min(760px,calc(100vw - 32px)); max-width:760px; max-height:min(92vh,900px); padding:0; overflow:auto; color:var(--text); background:#fff; border:1px solid var(--border); border-radius:14px; box-shadow:0 24px 64px rgb(16 24 40 / 24%); }
 .face-enrollment-dialog::backdrop { background:rgb(16 24 40 / 58%); backdrop-filter:blur(2px); }
 .face-dialog-header { position:sticky; top:0; z-index:3; display:flex; align-items:flex-start; justify-content:space-between; gap:18px; padding:20px 22px 16px; background:#fff; border-bottom:1px solid var(--border-soft); }
 .face-dialog-header h2 { margin:5px 0; font-size:20px; letter-spacing:-.02em; }
 .face-dialog-header p:last-child { margin:0; color:var(--muted); font-size:13px; }
 .icon-button { display:grid; flex:0 0 36px; width:36px; height:36px; place-items:center; color:#475467; background:#fff; border:1px solid var(--border); border-radius:8px; font-size:23px; line-height:1; cursor:pointer; }
 .face-dialog-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; padding:16px 22px 0; }
-.face-enrollment-dialog .face-enrollment { margin:0; padding:16px 22px 22px; grid-template-columns:minmax(0,1.15fr) minmax(240px,.85fr); gap:15px; border-top:0; }
-.face-enrollment-dialog .face-enrollment-camera-wrap,.face-enrollment-dialog .face-enrollment-camera { min-height:300px; }
-.face-enrollment-dialog .face-enrollment-camera-wrap { border-radius:10px; }
-.face-enrollment-dialog .face-enrollment-actions { grid-column:1/-1; }
+.face-enrollment-dialog .face-enrollment { margin:0; padding:12px 22px 20px; grid-template-columns:1fr; gap:12px; border-top:0; }
+.face-enrollment-dialog .face-enrollment-actions { grid-column:auto; }
+.face-dialog-employee-name { margin-top:4px !important; color:var(--text) !important; font-weight:650; }
+.face-enrollment-dialog .face-enrollment-progress { align-self:auto; }
+.face-enrollment-dialog .face-enrollment-thumbnails { margin-top:0; }
 .face-enrollment-result { margin-top:12px; }
 @media (max-width:800px) {
     .admin-shell { --sidebar-width:236px; }
@@ -2383,7 +2396,6 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
     .face-dialog-header,.face-dialog-options { padding-inline:15px; }
     .face-dialog-options { grid-template-columns:1fr; }
     .face-enrollment-dialog .face-enrollment { padding:14px 15px 18px; }
-    .face-enrollment-dialog .face-enrollment-camera-wrap,.face-enrollment-dialog .face-enrollment-camera { min-height:220px; }
 }
 
 /* Compact admin header: the page body owns the single primary heading. */
@@ -2410,3 +2422,35 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .admin-shell.is-collapsed .sidebar-bottom { justify-content: center; }
 .admin-shell.is-collapsed .sidebar-logout-button { width: 38px; min-height: 38px; padding: 0; }
 .admin-shell.is-collapsed .sidebar-logout-button span { display: none; }
+
+@media (max-width:800px) {
+    .admin-shell.is-collapsed .sidebar-account-meta { display: flex; }
+    .admin-shell.is-collapsed .sidebar-logout-button { width: auto; min-height: 36px; padding: 0 11px; }
+    .admin-shell.is-collapsed .sidebar-logout-button span { display: inline; }
+}
+
+/* Shared Admin shortcut to the existing TB001 attendance terminal. */
+.app-topbar-actions { display:flex; align-items:center; gap:12px; margin-left:auto; }
+.kiosk-launch-link { min-height:38px; display:inline-flex; align-items:center; justify-content:center; gap:8px; padding:0 12px; color:#1747b1; background:#fff; border:1px solid #cddaf5; border-radius:8px; font-size:13px; font-weight:650; text-decoration:none; white-space:nowrap; }
+.kiosk-launch-link:hover { color:#12398f; background:#f4f7ff; border-color:#9fb7ed; }
+.kiosk-launch-link:focus-visible { outline:3px solid rgb(36 89 211 / 25%); outline-offset:2px; }
+.kiosk-launch-link svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+@media (max-width:520px) { .app-topbar-actions { gap:6px; } .kiosk-launch-link { min-height:35px; padding:0 9px; font-size:12px; } .kiosk-launch-link span { display:none; } }
+
+/* Keep account controls beside the shared Kiosk shortcut in the Admin header. */
+.app-topbar-actions { display:flex; align-items:center; justify-content:flex-end; gap:14px; margin-left:auto; }
+.app-topbar .topbar-account { display:flex; align-items:center; gap:10px; }
+.app-topbar .account-meta { display:flex; align-items:center; text-align:left; line-height:1.2; }
+.app-topbar .account-role { color:#475467; font-size:13px; font-weight:620; white-space:nowrap; }
+.topbar-logout-button { display:inline-flex; align-items:center; gap:7px; white-space:nowrap; }
+.topbar-logout-button svg { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+@media (max-width:520px) { .app-topbar-actions { gap:8px; } .app-topbar .topbar-account { gap:6px; } .app-topbar .account-role { font-size:11px; } .topbar-logout-button { min-height:35px; padding:0 8px; } .topbar-logout-button span { display:none; } }
+
+/* Searchable employee pickers on the shift assignment page. */
+.shift-employee-picker__toolbar { display:grid; grid-template-columns:minmax(210px,1fr) auto auto; align-items:end; gap:10px; margin-bottom:12px; }
+.shift-employee-picker__search { margin:0; }
+.shift-employee-picker__actions { display:flex; flex-wrap:wrap; align-items:center; gap:7px; }
+.shift-employee-picker__count { padding:0 2px 9px; color:var(--muted); font-size:12px; white-space:nowrap; }
+.shift-employee-options label[data-employee-option][hidden], .shift-employee-picker__empty[hidden] { display:none !important; }
+.shift-employee-picker__empty { grid-column:1 / -1; margin:4px 0; color:var(--muted); font-size:13px; }
+@media(max-width:760px) { .shift-employee-picker__toolbar { grid-template-columns:1fr; align-items:stretch; } .shift-employee-picker__count { padding:0; } }

@@ -65,6 +65,7 @@ $pageUrl = static fn(int $targetPage): string => '/?' . http_build_query($pagina
                     <select id="attendance-status" name="status">
                         <option value="" <?= $status === '' ? 'selected' : '' ?>>Tất cả trạng thái</option>
                         <option value="not_checked" <?= $status === 'not_checked' ? 'selected' : '' ?>>Chưa chấm vào</option>
+                        <option value="anomalous" <?= $status === 'anomalous' ? 'selected' : '' ?>>Bất thường</option>
                         <option value="on_time_in" <?= $status === 'on_time_in' ? 'selected' : '' ?>>Vào đúng giờ</option>
                         <option value="working" <?= $status === 'working' ? 'selected' : '' ?>>Đang làm việc</option>
                         <option value="late" <?= $status === 'late' ? 'selected' : '' ?>>Đi trễ</option>
@@ -91,6 +92,15 @@ $pageUrl = static fn(int $targetPage): string => '/?' . http_build_query($pagina
             </div>
         </form>
 
+    <?php if ($workSessionLedgerActive && is_array($attendanceSummary)): ?>
+        <div class="workspace-kpi-strip work-session-kpi" aria-label="Tổng hợp phiên làm việc">
+            <div><span>Người được phân ca</span><strong><?= (int)$attendanceSummary['assigned_people'] ?></strong></div>
+            <div><span>Đúng giờ</span><strong><?= (int)$attendanceSummary['on_time'] ?></strong></div>
+            <div><span>Đi trễ</span><strong><?= (int)$attendanceSummary['late'] ?></strong></div>
+            <div><span>Về sớm / thiếu lượt</span><strong><?= (int)$attendanceSummary['early'] ?> / <?= (int)$attendanceSummary['missing_due'] ?></strong></div>
+        </div>
+    <?php endif; ?>
+
     <?php if ($error !== null): ?>
         <div class="notice notice--error" role="alert"><?= htmlspecialchars($error, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></div>
     <?php endif; ?>
@@ -105,7 +115,7 @@ $pageUrl = static fn(int $targetPage): string => '/?' . http_build_query($pagina
                     <thead><tr>
                         <th>Ngày</th><th>Mã NV</th><th>Họ tên</th><th>Ca</th>
                         <th>Giờ vào</th><th>Ảnh vào</th><th>Giờ ra</th><th>Ảnh ra</th>
-                        <th>Trạng thái vào</th><th>Trạng thái ra</th>
+                        <th>Trạng thái vào</th><th>Trạng thái ra</th><?php if ($workSessionLedgerActive): ?><th>Giờ thường / tăng ca</th><?php endif; ?>
                     </tr></thead>
                     <tbody>
                     <?php foreach ($attendanceRows as $row): ?>
@@ -116,13 +126,18 @@ $pageUrl = static fn(int $targetPage): string => '/?' . http_build_query($pagina
                         $evidencePerson = $employeeName;
                         $evidenceCode = $employeeCode;
                         $evidenceAttendanceId = isset($row['MaCC']) ? (int)$row['MaCC'] : null;
+                        $evidenceExtra = ($row['EvidenceSource'] ?? '') === 'session' ? '&source=session' : '';
                         $h = static fn(mixed $value): string => htmlspecialchars((string)($value ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+                        $duration = static fn(int $seconds): string => intdiv(max(0, $seconds), 3600) . 'g ' . str_pad((string)intdiv(max(0, $seconds) % 3600, 60), 2, '0', STR_PAD_LEFT) . 'p';
                         ?>
                         <tr>
                             <td><?= htmlspecialchars((string)($row['Ngay'] ?? $fromDate), ENT_QUOTES, 'UTF-8') ?></td>
                             <td><span class="employee-code"><?= $h($employeeCode) ?></span></td>
                             <td><?= $h($employeeName) ?></td>
-                            <td><?= htmlspecialchars((string)($row['TenCa'] ?? '--') ?: '--', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></td>
+                            <td>
+                                <?= htmlspecialchars((string)($row['TenCa'] ?? '--') ?: '--', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>
+                                <?php if (!empty($row['Timeline'])): ?><div class="work-session-timeline"><?php foreach ($row['Timeline'] as $item): ?><span class="<?= ($item['type'] ?? '') === 'TANG_CA' ? 'is-overtime' : ((($item['type'] ?? '') === 'BREAK') ? 'is-break' : '') ?>"><?= $h($item['name'] ?: (($item['type'] ?? '') === 'TANG_CA' ? 'Tăng ca' : 'Ca thường')) ?> · <?= $h($item['start']->format('H:i')) ?>–<?= $h($item['end']->format('H:i')) ?></span><?php endforeach; ?></div><?php endif; ?>
+                            </td>
                             <td><?= $row['GioVao'] ? htmlspecialchars((new DateTimeImmutable((string)$row['GioVao']))->format('H:i:s'), ENT_QUOTES, 'UTF-8') : '--' ?></td>
                             <td class="evidence-cell">
                                 <?php
@@ -151,6 +166,7 @@ $pageUrl = static fn(int $targetPage): string => '/?' . http_build_query($pagina
                             </td>
                             <td><?= htmlspecialchars((string)$row['TrangThaiVao'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></td>
                             <td><?= htmlspecialchars((string)$row['TrangThaiRa'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></td>
+                            <?php if ($workSessionLedgerActive): ?><td class="work-session-duration">Thường <?= $duration((int)($row['RegularSeconds'] ?? 0)) ?><br>Tăng ca <?= $duration((int)($row['OvertimeSeconds'] ?? 0)) ?></td><?php endif; ?>
                         </tr>
                     <?php endforeach; ?>
                     </tbody>

@@ -66,4 +66,8 @@ $overnightClassification = AttendanceTimePolicy::classify('22:00:00', '06:00:00'
 $ok = $overnightClassification['entry'] === 'Đúng giờ' && $overnightClassification['exit'] === 'Về sớm (60 phút)';
 echo ($ok ? 'PASS' : 'FAIL') . " - overnight checkout status uses next calendar day\n";
 if (!$ok) $failed++;
+$overnightLateCheckin = AttendanceTimePolicy::classify('22:00:00', '06:00:00', '2026-12-04 00:08:00', '2026-12-04 05:00:00');
+$ok = $overnightLateCheckin['entry'] === 'Đi trễ (128 phút)' && $overnightLateCheckin['exit'] === 'Về sớm (60 phút)';
+echo ($ok ? 'PASS' : 'FAIL') . " - post-midnight check-in is attached to prior overnight shift\n";
+if (!$ok) $failed++;
 exit($failed === 0 ? 0 : 1);

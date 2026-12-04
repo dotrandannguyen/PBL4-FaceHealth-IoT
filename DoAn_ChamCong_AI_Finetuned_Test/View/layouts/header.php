@@ -71,6 +71,12 @@ $assetVersion = static fn(string $path): int => is_file(__DIR__ . '/../../' . $p
             <button class="mobile-menu-button" id="mobile-menu-button" type="button" aria-label="Mở menu" aria-expanded="false">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
             </button>
+            <div class="app-topbar-actions">
+                <a class="kiosk-launch-link" href="/?action=man-hinh-cham-cong&amp;device_id=1" target="_blank" rel="noopener" aria-label="Mở màn hình chấm công trong tab mới với thiết bị TB001">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 10.5 21 7v10l-6-3.5M3 7.5h12v9H3z"/><path d="M6 4.5h6"/></svg>
+                    <span>Mở màn hình chấm công</span>
+                </a>
+            </div>
         </header>
         <div class="admin-page-content" id="main-content">
 <?php else: ?>

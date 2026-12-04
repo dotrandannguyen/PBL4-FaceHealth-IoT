@@ -81,7 +81,7 @@ $pdo->exec(<<<'SQL'
         FOREIGN KEY (MaNV) REFERENCES NhanVien(MaNV)
     )
     SQL);
-$pdo->exec("INSERT INTO NhanVien (MaNV, HoTen) VALUES (1, 'NV001'), (22, 'NV022')");
+$pdo->exec("INSERT INTO NhanVien (MaNV, HoTen) VALUES (1, 'TEST001'), (900022, 'TEST022')");
 
 $checker = new FaceDuplicateChecker(
     0.95, true, 'buffalo_l', 'max_5x5_cosine', enrollmentCalibrationReport()
@@ -93,14 +93,14 @@ $personB = enrollmentDuplicateSamples(M_PI / 2);
 // Two enrollment sessions may both precheck an empty gallery. The final save
 // must re-read the latest gallery and reject the later duplicate batch.
 assertEnrollmentDuplicate($model->checkDuplicate(1, $personA)['status'] === 'CLEAR', 'First empty-gallery precheck should be clear.');
-assertEnrollmentDuplicate($model->checkDuplicate(22, $personA)['status'] === 'CLEAR', 'Concurrent precheck may be clear before another save.');
+assertEnrollmentDuplicate($model->checkDuplicate(900022, $personA)['status'] === 'CLEAR', 'Concurrent precheck may be clear before another save.');
 $model->replaceByEmployee(1, $personA, enrollmentEmptyRevision($model, 1));
 $assertCount = (int)$pdo->query('SELECT COUNT(*) FROM FaceEmbedding WHERE MaNV = 1')->fetchColumn();
 assertEnrollmentDuplicate($assertCount === 5, 'Successful save must persist exactly five rows.');
 assertEnrollmentDuplicate($model->verifyBatchByEmployee(1, $personA), 'Read-back must verify all five image/vector pairs.');
 assertEnrollmentDuplicate($model->countAllActive() === 5, 'Active gallery count must match the database after save.');
 try {
-    $model->replaceByEmployee(22, $personA, enrollmentEmptyRevision($model, 22));
+    $model->replaceByEmployee(900022, $personA, enrollmentEmptyRevision($model, 900022));
     throw new RuntimeException('The second, stale-prechecked duplicate batch should be rejected.');
 } catch (FaceDuplicateCheckException $exception) {
     assertEnrollmentDuplicate(
@@ -109,15 +109,15 @@ try {
     );
 }
 $countNv001 = (int)$pdo->query('SELECT COUNT(*) FROM FaceEmbedding WHERE MaNV = 1')->fetchColumn();
-$countNv022 = (int)$pdo->query('SELECT COUNT(*) FROM FaceEmbedding WHERE MaNV = 22')->fetchColumn();
+$countNv022 = (int)$pdo->query('SELECT COUNT(*) FROM FaceEmbedding WHERE MaNV = 900022')->fetchColumn();
 assertEnrollmentDuplicate($countNv001 === 5 && $countNv022 === 0, 'A duplicate save must add no rows.');
 
 // A failed re-enrollment must leave that employee's old five samples intact.
-$model->replaceByEmployee(22, $personB, enrollmentEmptyRevision($model, 22));
-$before = $pdo->query('SELECT MaEmbedding, VectorData FROM FaceEmbedding WHERE MaNV = 22 ORDER BY MaEmbedding')->fetchAll();
-$currentRevision = $model->enrollmentRevision(22)['revision'];
+$model->replaceByEmployee(900022, $personB, enrollmentEmptyRevision($model, 900022));
+$before = $pdo->query('SELECT MaEmbedding, VectorData FROM FaceEmbedding WHERE MaNV = 900022 ORDER BY MaEmbedding')->fetchAll();
+$currentRevision = $model->enrollmentRevision(900022)['revision'];
 try {
-    $model->replaceByEmployee(22, $personA, $currentRevision);
+    $model->replaceByEmployee(900022, $personA, $currentRevision);
     throw new RuntimeException('A duplicate re-enrollment should be rejected.');
 } catch (FaceDuplicateCheckException $exception) {
     assertEnrollmentDuplicate(
@@ -125,7 +125,7 @@ try {
         'Re-enrollment must report the external duplicate.'
     );
 }
-$after = $pdo->query('SELECT MaEmbedding, VectorData FROM FaceEmbedding WHERE MaNV = 22 ORDER BY MaEmbedding')->fetchAll();
+$after = $pdo->query('SELECT MaEmbedding, VectorData FROM FaceEmbedding WHERE MaNV = 900022 ORDER BY MaEmbedding')->fetchAll();
 assertEnrollmentDuplicate(count($before) === 5 && count($after) === 5, 'A rejected replace must preserve five old samples.');
 foreach ($before as $index => $row) {
     assertEnrollmentDuplicate(
@@ -138,24 +138,24 @@ foreach ($before as $index => $row) {
 // A database error after DELETE but during INSERT must roll back the entire batch.
 $pdo->exec(<<<'SQL'
     CREATE TRIGGER fail_nv022_insert BEFORE INSERT ON FaceEmbedding
-    WHEN NEW.MaNV = 22
+    WHEN NEW.MaNV = 900022
     BEGIN
         SELECT RAISE(ABORT, 'forced test insert failure');
     END
     SQL);
 try {
-    $model->replaceByEmployee(22, enrollmentDuplicateSamples(M_PI / 3), $currentRevision);
+    $model->replaceByEmployee(900022, enrollmentDuplicateSamples(M_PI / 3), $currentRevision);
     throw new RuntimeException('The forced mid-batch insert failure should abort the save.');
 } catch (PDOException $exception) {
     // Expected: the transaction must restore the prior five rows.
 }
 $pdo->exec('DROP TRIGGER fail_nv022_insert');
-$afterInsertFailure = $pdo->query('SELECT MaEmbedding, VectorData, AnhKhuonMat FROM FaceEmbedding WHERE MaNV = 22 ORDER BY MaEmbedding')->fetchAll();
+$afterInsertFailure = $pdo->query('SELECT MaEmbedding, VectorData, AnhKhuonMat FROM FaceEmbedding WHERE MaNV = 900022 ORDER BY MaEmbedding')->fetchAll();
 assertEnrollmentDuplicate(count($afterInsertFailure) === 5, 'Failed mid-batch insert must roll back to the old five rows.');
-assertEnrollmentDuplicate($model->verifyBatchByEmployee(22, $personB), 'Rolled-back batch must leave the original five samples intact.');
+assertEnrollmentDuplicate($model->verifyBatchByEmployee(900022, $personB), 'Rolled-back batch must leave the original five samples intact.');
 
 $pdo->exec('DROP TABLE FaceEmbedding');
-$unavailable = $model->checkDuplicate(22, $personA);
+$unavailable = $model->checkDuplicate(900022, $personA);
 assertEnrollmentDuplicate(
     $unavailable['status'] === 'CHECK_UNAVAILABLE',
     'A database/gallery query failure must not be reported as clear.'
@@ -180,7 +180,7 @@ $demoPdo->exec(<<<'SQL'
         FOREIGN KEY (MaNV) REFERENCES NhanVien(MaNV)
     )
     SQL);
-$demoPdo->exec("INSERT INTO NhanVien (MaNV, HoTen) VALUES (1, 'NV001'), (23, 'NV023'), (24, 'NV024')");
+$demoPdo->exec("INSERT INTO NhanVien (MaNV, HoTen) VALUES (1, 'TEST001'), (900023, 'TEST023'), (900024, 'TEST024')");
 $uncalibratedChecker = new FaceDuplicateChecker(
     0.95, false, 'buffalo_l', 'max_5x5_cosine', enrollmentCalibrationReport()
 );
@@ -203,18 +203,18 @@ $demoContext = [];
 $unconfirmedBlocked = false;
 try {
     $demoModel->replaceByEmployee(
-        23, $personB, enrollmentEmptyRevision($demoModel, 23), $demoContext
+        900023, $personB, enrollmentEmptyRevision($demoModel, 900023), $demoContext
     );
 } catch (FaceDuplicateCheckException $exception) {
     $unconfirmedBlocked = ($exception->checkResult()['reason'] ?? null) === 'THRESHOLD_NOT_CALIBRATED';
 }
 assertEnrollmentDuplicate($unconfirmedBlocked, 'Local demo bypass must require an explicit save confirmation.');
 assertEnrollmentDuplicate(
-    (int)$demoPdo->query('SELECT COUNT(*) FROM FaceEmbedding WHERE MaNV = 23')->fetchColumn() === 0,
+    (int)$demoPdo->query('SELECT COUNT(*) FROM FaceEmbedding WHERE MaNV = 900023')->fetchColumn() === 0,
     'An unconfirmed demo save must not write any samples.'
 );
 $demoIds = $demoModel->replaceByEmployee(
-    23, $personB, enrollmentEmptyRevision($demoModel, 23), $demoContext, true
+    900023, $personB, enrollmentEmptyRevision($demoModel, 900023), $demoContext, true
 );
 assertEnrollmentDuplicate(count($demoIds) === 5, 'Demo save must still persist exactly five samples.');
 assertEnrollmentDuplicate(
@@ -223,7 +223,7 @@ assertEnrollmentDuplicate(
         && ($demoContext['duplicate_check']['reason'] ?? null) === 'THRESHOLD_NOT_CALIBRATED',
     'The demo save must disclose the unavailable check without reporting a fake CLEAR.'
 );
-assertEnrollmentDuplicate($demoModel->verifyBatchByEmployee(23, $personB), 'Demo batch read-back must pass.');
+assertEnrollmentDuplicate($demoModel->verifyBatchByEmployee(900023, $personB), 'Demo batch read-back must pass.');
 
 $_SERVER['REMOTE_ADDR'] = '192.168.1.20';
 assertEnrollmentDuplicate(
@@ -232,7 +232,7 @@ assertEnrollmentDuplicate(
 );
 $remoteBlocked = false;
 try {
-    $demoModel->replaceByEmployee(24, enrollmentDuplicateSamples(M_PI / 4), enrollmentEmptyRevision($demoModel, 24));
+    $demoModel->replaceByEmployee(900024, enrollmentDuplicateSamples(M_PI / 4), enrollmentEmptyRevision($demoModel, 900024));
 } catch (FaceDuplicateCheckException $exception) {
     $remoteBlocked = ($exception->checkResult()['status'] ?? null) === 'CHECK_UNAVAILABLE';
 }
@@ -245,12 +245,12 @@ assertEnrollmentDuplicate(
 );
 $productionBlocked = false;
 try {
-    $demoModel->replaceByEmployee(24, enrollmentDuplicateSamples(M_PI / 3), enrollmentEmptyRevision($demoModel, 24));
+    $demoModel->replaceByEmployee(900024, enrollmentDuplicateSamples(M_PI / 3), enrollmentEmptyRevision($demoModel, 900024));
 } catch (FaceDuplicateCheckException $exception) {
     $productionBlocked = ($exception->checkResult()['status'] ?? null) === 'CHECK_UNAVAILABLE';
 }
 assertEnrollmentDuplicate($productionBlocked, 'Production must continue blocking an unavailable duplicate check.');
-$countNv024 = (int)$demoPdo->query('SELECT COUNT(*) FROM FaceEmbedding WHERE MaNV = 24')->fetchColumn();
+$countNv024 = (int)$demoPdo->query('SELECT COUNT(*) FROM FaceEmbedding WHERE MaNV = 900024')->fetchColumn();
 assertEnrollmentDuplicate($countNv024 === 0, 'Blocked production save must leave the target unchanged.');
 
 putenv('APP_ENV=development');
@@ -258,7 +258,7 @@ $validatedDemoModel = new FaceEmbeddingModel($demoPdo, $checker);
 $duplicateBlocked = false;
 try {
     $validatedDemoModel->replaceByEmployee(
-        24, $personA, enrollmentEmptyRevision($validatedDemoModel, 24)
+        900024, $personA, enrollmentEmptyRevision($validatedDemoModel, 900024)
     );
 } catch (FaceDuplicateCheckException $exception) {
     $duplicateBlocked = ($exception->checkResult()['status'] ?? null) === 'SUSPECTED_DUPLICATE';
@@ -271,12 +271,12 @@ assertEnrollmentDuplicate(
     'The demo bypass must not ignore invalid gallery embeddings.'
 );
 $galleryFailureBlocked = false;
-$galleryRevision = enrollmentEmptyRevision($demoModel, 24);
+$galleryRevision = enrollmentEmptyRevision($demoModel, 900024);
 $galleryContext = [];
 $demoPdo->exec('DROP TABLE FaceEmbedding');
 try {
     $demoModel->replaceByEmployee(
-        24, enrollmentDuplicateSamples(M_PI / 5), $galleryRevision, $galleryContext, true
+        900024, enrollmentDuplicateSamples(M_PI / 5), $galleryRevision, $galleryContext, true
     );
 } catch (Throwable $exception) {
     $galleryFailureBlocked = true;

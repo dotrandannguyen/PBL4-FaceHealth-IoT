@@ -307,11 +307,20 @@ final class KioskController
             }
             $presence = $_SESSION['kiosk_auto_presence'] ?? null;
             if (is_array($presence) && (int)($presence['employee_id'] ?? 0) === (int)$verified['employee_id']) {
-                $this->jsonResponse(['state' => 'PRESENCE_HELD', 'employee_id' => (int)$verified['employee_id'], 'employee_name' => $verified['employee_name'], 'message' => 'Đã ghi nhận lượt này. Hãy rời khỏi khung hình trước lượt tiếp theo.'], 200);
+                $this->jsonResponse([
+                    'state' => 'PRESENCE_HELD',
+                    'employee_id' => (int)$verified['employee_id'],
+                    'employee_name' => $verified['employee_name'],
+                    'message' => 'Đã nhận diện lượt này. Chờ người rời khung hình trước lượt kế tiếp.',
+                ], 200);
             }
-            $result = $this->attendance->recordFromRecognitionSession($sessionId, $deviceId, $_SESSION);
+            $result = $this->attendance->recordFromRecognitionSession($sessionId, $deviceId, $_SESSION, 'AUTO');
             if (($result['state'] ?? '') === 'SUCCESS') {
-                $_SESSION['kiosk_auto_presence'] = ['employee_id' => (int)$result['employee_id'], 'recorded_at' => time(), 'unknown_sessions' => 0];
+                $_SESSION['kiosk_auto_presence'] = [
+                    'employee_id' => (int)$result['employee_id'],
+                    'recorded_at' => time(),
+                    'unknown_sessions' => 0,
+                ];
             }
         } catch (Throwable $exception) {
             error_log('Attendance terminal request failed: ' . $exception->getMessage());

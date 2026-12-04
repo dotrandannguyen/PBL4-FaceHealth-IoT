@@ -2,13 +2,18 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../Database/Database.php';
+require_once __DIR__ . '/WorkSessionDAO.php';
+require_once __DIR__ . '/../../Service/WorkSessionReportService.php';
 
 final class MyDAO
 {
+    public function __construct(private ?PDO $connection=null){}
+    private function pdo():PDO{return $this->connection??Database::getConnection();}
+
     /** Đọc hồ sơ chỉ theo MaNV đã lấy từ session ở tầng Controller. */
     public function findProfile(int $employeeId): ?array
     {
-        $statement = Database::getConnection()->prepare(<<<'SQL'
+        $statement = $this->pdo()->prepare(<<<'SQL'
             SELECT NV.MaNV, NV.HoTen, NV.MaVaiTro, VT.TenVaiTro
             FROM NhanVien NV
             LEFT JOIN VaiTro VT ON VT.MaVaiTro = NV.MaVaiTro
@@ -24,7 +29,16 @@ final class MyDAO
     /** Lấy ca và chấm công của chính nhân viên trong session cho ngày hiện tại. */
     public function findToday(int $employeeId, string $date): array
     {
-        $statement = Database::getConnection()->prepare(<<<'SQL'
+        $pdo=$this->pdo();
+        if(WorkSessionDAO::schemaAvailable($pdo)){
+            $result=(new WorkSessionReportService($pdo))->page($date,$date,$employeeId,null,null,100,0);$sessions=$result['rows'];$shift=null;$attendance=null;
+            foreach(array_reverse($sessions) as $row){
+                if($shift===null)$shift=['TenCa'=>$row['TenCa'],'GioBatDau'=>$row['GioBatDau'],'GioKetThuc'=>$row['GioKetThuc'],'Timeline'=>$row['Timeline']];
+                if($attendance===null&&$row['GioVao']!==null)$attendance=['MaCC'=>$row['MaCC'],'EvidenceSource'=>'session','GioVao'=>$row['GioVao'],'GioRa'=>$row['GioRa'],'HasImageIn'=>$row['HasImageIn'],'HasImageOut'=>$row['HasImageOut'],'TrangThaiVao'=>$row['TrangThaiVao'],'TrangThaiRa'=>$row['TrangThaiRa']];
+            }
+            return ['shift'=>$shift,'attendance'=>$attendance,'sessions'=>$sessions,'summary'=>$result['summary']];
+        }
+        $statement = $this->pdo()->prepare(<<<'SQL'
             SELECT CLV.MaCa, CLV.TenCa, CLV.GioBatDau, CLV.GioKetThuc
             FROM PhanCaNhanVien PCN
             INNER JOIN CaLamViec CLV ON CLV.MaCa = PCN.MaCa
@@ -36,7 +50,7 @@ final class MyDAO
 
         $start = $date . ' 00:00:00';
         $end = (new DateTimeImmutable($date))->modify('+1 day')->format('Y-m-d') . ' 00:00:00';
-        $statement = Database::getConnection()->prepare(<<<'SQL'
+        $statement = $this->pdo()->prepare(<<<'SQL'
             SELECT
                 MaCC, GioVao, GioRa,
                 CASE WHEN COALESCE(OCTET_LENGTH(AnhVao), 0) > 0 THEN 1 ELSE 0 END AS HasImageIn,
@@ -61,7 +75,11 @@ final class MyDAO
 
     public function countAttendanceHistory(int $employeeId, string $fromDate, string $toDate): int
     {
-        $pdo = Database::getConnection();
+        $pdo = $this->pdo();
+        if(WorkSessionDAO::schemaAvailable($pdo)){
+            [$fromDate,$toDate]=$this->sessionHistoryDates($fromDate,$toDate);
+            return (new WorkSessionReportService($pdo))->page($fromDate,$toDate,$employeeId,null,null,1,0)['total'];
+        }
         if ($fromDate === '' && $toDate === '') {
             $statement = $pdo->prepare(<<<'SQL'
                 SELECT COUNT(*) FROM (
@@ -89,6 +107,14 @@ final class MyDAO
         int $limit,
         int $offset
     ): array {
+        $pdo=$this->pdo();
+        if(WorkSessionDAO::schemaAvailable($pdo)){
+            [$fromDate,$toDate]=$this->sessionHistoryDates($fromDate,$toDate);
+            $result=(new WorkSessionReportService($pdo))->page($fromDate,$toDate,$employeeId,null,null,$limit,$offset);
+            return array_map(static function(array $row):array{
+                $row['MaCC']=$row['MaPhien'];$row['TenCa']=$row['TenCa'];$row['Statuses']=['entry'=>$row['TrangThaiVao'],'exit'=>$row['TrangThaiRa'],'overall'=>$row['TrangThaiChung']];return $row;
+            },$result['rows']);
+        }
         if ($fromDate === '' && $toDate === '') {
             $where = 'CC.MaNV = :employee_id';
             $params = ['employee_id' => $employeeId];
@@ -98,7 +124,7 @@ final class MyDAO
             $recentLimit = '';
         }
 
-        $statement = Database::getConnection()->prepare(<<<SQL
+        $statement = $this->pdo()->prepare(<<<SQL
             SELECT
                 CC.MaCC, CC.MaNV, CC.GioVao, CC.GioRa,
                 CLV.TenCa, CLV.GioBatDau, CLV.GioKetThuc,
@@ -130,7 +156,7 @@ final class MyDAO
     /** Lấy lịch sử sức khỏe thuộc riêng một nhân viên. */
     public function findHealth(int $employeeId): array
     {
-        $statement = Database::getConnection()->prepare(<<<'SQL'
+        $statement = $this->pdo()->prepare(<<<'SQL'
             SELECT NhipTim, SpO2, ThoiGian
             FROM LichSuSucKhoe
             WHERE MaNV = :employee_id
@@ -143,8 +169,9 @@ final class MyDAO
     }
 
     /** Trả ảnh bằng chứng chỉ khi MaCC thuộc đúng MaNV đã xác thực. */
-    public function findOwnedEvidence(int $attendanceId, int $employeeId, string $type): ?string
+    public function findOwnedEvidence(int $attendanceId, int $employeeId, string $type, bool $sessionLedger=false): ?string
     {
+        if($sessionLedger)return (new WorkSessionDAO($this->pdo()))->findOwnedSessionEvidence($attendanceId,$employeeId,$type);
         $column = match ($type) {
             'in' => 'AnhVao',
             'out' => 'AnhRa',
@@ -154,13 +181,22 @@ final class MyDAO
             return null;
         }
 
-        $statement = Database::getConnection()->prepare(
+        $statement = $this->pdo()->prepare(
             "SELECT {$column} FROM ChamCong WHERE MaCC = :attendance_id AND MaNV = :employee_id LIMIT 1"
         );
         $statement->execute(['attendance_id' => $attendanceId, 'employee_id' => $employeeId]);
         $image = $statement->fetchColumn();
 
         return is_string($image) && $image !== '' ? $image : null;
+    }
+
+    private function sessionHistoryDates(string $fromDate,string $toDate):array
+    {
+        $timezone=new DateTimeZone('Asia/Ho_Chi_Minh');$today=new DateTimeImmutable('now',$timezone);
+        if($fromDate===''&&$toDate==='')return [$today->modify('-29 days')->format('Y-m-d'),$today->format('Y-m-d')];
+        if($fromDate==='')$fromDate=(new DateTimeImmutable($toDate,$timezone))->modify('-29 days')->format('Y-m-d');
+        if($toDate==='')$toDate=$today->format('Y-m-d');
+        return [$fromDate,$toDate];
     }
 
     private function historyFilters(int $employeeId, string $fromDate, string $toDate): array

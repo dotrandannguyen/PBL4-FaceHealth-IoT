@@ -24,9 +24,15 @@
     const scanRing = root.querySelector('[data-terminal-scan-ring]');
     const enrollmentPanel = root.querySelector('[data-terminal-enrollment]');
     const enrollmentProgress = root.querySelector('[data-terminal-enrollment-progress]');
+    const enrollmentStep = root.querySelector('[data-terminal-enrollment-step]');
     const enrollmentMessage = root.querySelector('[data-terminal-enrollment-message]');
     const fullscreenButton = root.querySelector('[data-terminal-fullscreen]');
     const enrollmentUi = window.AI1EnrollmentUI;
+    const enrollmentPoseLabels = {
+        frontal: 'Nhìn thẳng', left: 'Xoay trái', right: 'Xoay phải',
+        up: 'Ngẩng đầu', down: 'Cúi đầu',
+    };
+    const ENROLLMENT_STATUS_POLL_MS = 250;
 
     const userFacingMessage = (message, fallback) => {
         const text = typeof message === 'string' ? message.trim() : '';
@@ -37,7 +43,6 @@
     };
 
     let scanLocked = false;
-    let spacePressed = false;
     let autoScanTimer = null;
     let cameraAvailable = false;
     let previewEnabled = false;
@@ -182,22 +187,33 @@
             const captured = Math.max(0, Math.min(5, Number(payload.captured) || 0));
             updateEnrollmentRing(payload, state);
             enrollmentProgress.textContent = `${captured}/5`;
-            enrollmentMessage.textContent = enrollmentUi
-                ? enrollmentUi.guidanceFor({ ...payload, state })
-                : 'Hãy làm theo hướng dẫn trên màn hình.';
+            const expectedPose = String(payload.expected_pose || '');
+            const stepNumber = Math.min(5, captured + 1);
+            enrollmentStep.textContent = state === 'AWAITING_CONFIRMATION'
+                ? 'Đã thu đủ 5/5 góc'
+                : `Góc ${stepNumber}/5 · ${enrollmentPoseLabels[expectedPose] || 'Đang xác định hướng'}`;
+            const dynamicInstruction = window.AI1PoseGuidance && expectedPose
+                ? window.AI1PoseGuidance.instruction({
+                    ...payload,
+                    instruction: payload.quality_instruction || payload.reason || '',
+                }, expectedPose)
+                : '';
+            enrollmentMessage.textContent = state === 'AWAITING_CONFIRMATION'
+                ? 'Đã đủ 5 ảnh. Admin đang kiểm tra và xác nhận lưu.'
+                : (dynamicInstruction || (enrollmentUi
+                    ? enrollmentUi.guidanceFor({ ...payload, state })
+                    : 'Hãy làm theo hướng dẫn trên màn hình.'));
             if (state === 'ENROLLING') {
                 enrollmentScanLock = true;
                 setStatus('ĐANG ĐĂNG KÝ KHUÔN MẶT', 'processing');
             } else if (state === 'AWAITING_CONFIRMATION') {
                 enrollmentScanLock = true;
-                enrollmentMessage.textContent = 'Đã đủ 5 góc · Chờ quản lý xác nhận lưu.';
+                enrollmentMessage.textContent = 'Đã đủ 5 ảnh. Admin đang kiểm tra và xác nhận lưu.';
                 setStatus('ĐĂNG KÝ HOÀN TẤT · CHỜ XÁC NHẬN', 'processing');
             } else if (state === 'MANUAL_FALLBACK') {
                 updateEnrollmentRing({}, state);
                 enrollmentScanLock = true;
-                enrollmentMessage.textContent = enrollmentUi
-                    ? enrollmentUi.guidanceFor({ ...payload, state })
-                    : 'Phiên tự động đã tạm dừng. Vui lòng báo quản lý để tiếp tục.';
+                enrollmentMessage.textContent = 'Tự động đã tạm dừng. Admin có thể chuyển sang chụp thủ công.';
                 setStatus('CẦN ADMIN TIẾP TỤC ĐĂNG KÝ', 'error');
             } else if (state === 'OFFLINE' || state === 'FAILED' || state === 'EXPIRED') {
                 updateEnrollmentRing({}, state);
@@ -238,7 +254,7 @@
         } finally {
             enrollmentBusy = false;
             window.clearTimeout(enrollmentTimer);
-            enrollmentTimer = window.setTimeout(refreshEnrollmentStatus, 700);
+            enrollmentTimer = window.setTimeout(refreshEnrollmentStatus, ENROLLMENT_STATUS_POLL_MS);
         }
     };
 
@@ -416,12 +432,35 @@
                     employeeName ? `Chào mừng, ${employeeName}!` : '');
                 break;
             }
-            case 'ALREADY_COMPLETED':
-                finish('idle', 'ĐÃ HOÀN TẤT CHẤM CÔNG', 'Bạn đã chấm công đủ lượt hôm nay.',
-                    employeeName ? `Xin chào, ${employeeName}!` : '');
-                break;
             case 'UNKNOWN':
                 finish('unknown', 'KHÔNG NHẬN DIỆN ĐƯỢC', 'Vui lòng đứng trước camera và thử lại.');
+                break;
+            case 'ACTIVE_SESSION':
+                scanLocked = false;
+                setStatus('ĐANG TRONG PHIÊN LÀM VIỆC', 'idle');
+                result.textContent = 'Hệ thống tự xác định lượt tiếp theo theo lịch ca.';
+                result.hidden = false;
+                hint.hidden = false;
+                hint.textContent = 'Lượt chấm công tiếp theo sẽ được nhận tự động theo lịch đã phân.';
+                scheduleAutoScan(1800);
+                break;
+            case 'WAITING_FOR_SHIFT':
+                scanLocked = false;
+                setStatus('ĐANG CHỜ CA TIẾP THEO', 'idle');
+                result.textContent = 'Chưa đến thời điểm của ca tiếp theo.';
+                result.hidden = false;
+                hint.hidden = false;
+                hint.textContent = 'Hệ thống sẽ tự tiếp tục nhận diện theo lịch ca.';
+                scheduleAutoScan(3000);
+                break;
+            case 'ALREADY_COMPLETED':
+                scanLocked = false;
+                setStatus('ĐÃ HOÀN TẤT CÁC CA HÔM NAY', 'idle');
+                result.textContent = 'Hệ thống tiếp tục chờ lịch ca tiếp theo.';
+                result.hidden = false;
+                hint.hidden = false;
+                hint.textContent = 'Lượt chấm công được xác định tự động theo lịch đã phân.';
+                scheduleAutoScan(5000);
                 break;
             case 'PRESENCE_HELD':
                 finish('idle', 'ĐÃ GHI NHẬN LƯỢT NÀY', 'Hãy rời khỏi khung hình trước khi chấm công lượt tiếp theo.',
@@ -506,7 +545,11 @@
                 return;
             }
             if (recognition.presence_blocked) {
-                presentAttendance({ state: 'PRESENCE_HELD', employee_id: recognitionResult.ma_nv, employee_name: recognitionResult.ho_ten });
+                presentAttendance({
+                    state: 'PRESENCE_HELD',
+                    employee_id: recognitionResult.ma_nv,
+                    employee_name: recognitionResult.ho_ten,
+                });
                 return;
             }
             setStatus('Đang ghi nhận giờ công...', 'processing');
@@ -545,20 +588,6 @@
                         : userFacingMessage(error.message, 'Không thể hoàn tất lượt quét. Chưa ghi nhận chấm công. Vui lòng thử lại.')));
         }
     };
-
-    document.addEventListener('keydown', (event) => {
-        if (event.code !== 'Space' && event.key !== ' ') return;
-        if (autoPilot) return;
-        if (event.repeat || spacePressed) return;
-        if (event.target && (event.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(event.target.tagName || ''))) return;
-        event.preventDefault();
-        spacePressed = true;
-        void runScan();
-    });
-
-    document.addEventListener('keyup', (event) => {
-        if (event.code === 'Space' || event.key === ' ') spacePressed = false;
-    });
 
     document.addEventListener('visibilitychange', () => {
         if (document.hidden) {

@@ -56,23 +56,16 @@ def login_required(f):
     return decorated
 
 
-def clone_test_db_writes_enabled():
-    """Return true only for the explicit clone test-write mode."""
-    return os.getenv("CLONE_TEST_DB_WRITES_ENABLED", "0").strip() == "1"
-
-
-def require_clone_test_db_writes(view):
-    """Fail closed on Flask endpoints that mutate attendance/admin data."""
+def legacy_write_api_retired(view):
+    """Retire legacy unauthenticated writers; use the authenticated PHP/session APIs."""
     @functools.wraps(view)
-    def guarded(*args, **kwargs):
-        if not clone_test_db_writes_enabled():
-            return jsonify({
-                "status": "blocked",
-                "code": "CLONE_TEST_DB_WRITES_DISABLED",
-                "message": "Ghi database test đang bị khóa trong bản clone.",
-            }), 423
-        return view(*args, **kwargs)
-    return guarded
+    def retired(*args, **kwargs):
+        return jsonify({
+            "status": "retired",
+            "code": "LEGACY_API_RETIRED",
+            "message": "API ghi dữ liệu cũ đã ngừng dùng; hãy sử dụng API có xác thực của ứng dụng.",
+        }), 410
+    return retired
 
 
 def admin_required(f):
@@ -298,7 +291,7 @@ def internal_camera_frame():
 # ============================================================
 
 @app.route('/api/sensor', methods=['POST'])
-@require_clone_test_db_writes
+@legacy_write_api_retired
 def receive_sensor_data():
     data = request.get_json()
 
@@ -314,7 +307,7 @@ def receive_sensor_data():
 
 
 @app.route('/api/chamcong', methods=['POST'])
-@require_clone_test_db_writes
+@legacy_write_api_retired
 def receive_cham_cong():
     """
     POST /api/chamcong
@@ -497,7 +490,7 @@ def get_shifts():
 
 
 @app.route('/api/assign_shift', methods=['POST'])
-@require_clone_test_db_writes
+@legacy_write_api_retired
 @admin_required
 def post_assign_shift():
     data = request.get_json()
@@ -510,7 +503,7 @@ def post_assign_shift():
 
 
 @app.post('/api/shift-assignments/bulk')
-@require_clone_test_db_writes
+@legacy_write_api_retired
 @admin_required
 def bulk_assign_shifts():
     result = services.bulk_assign_shift(request.get_json(silent=True) or {})
@@ -518,7 +511,7 @@ def bulk_assign_shifts():
 
 
 @app.post('/api/shift-assignments/copy-week')
-@require_clone_test_db_writes
+@legacy_write_api_retired
 @admin_required
 def copy_week_shifts():
     result = services.copy_week_shift_assignments(request.get_json(silent=True) or {})
@@ -526,7 +519,7 @@ def copy_week_shifts():
 
 
 @app.delete('/api/shift-assignments/<int:assignment_id>')
-@require_clone_test_db_writes
+@legacy_write_api_retired
 @admin_required
 def unassign_shift(assignment_id):
     result = services.unassign_shift_assignment(assignment_id)
@@ -535,7 +528,7 @@ def unassign_shift(assignment_id):
 
 
 @app.post('/api/shifts')
-@require_clone_test_db_writes
+@legacy_write_api_retired
 @admin_required
 def create_shift():
     result = services.create_work_shift(request.get_json(silent=True) or {})
@@ -543,7 +536,7 @@ def create_shift():
 
 
 @app.put('/api/shifts/<int:ma_ca>')
-@require_clone_test_db_writes
+@legacy_write_api_retired
 @admin_required
 def update_shift(ma_ca):
     result = services.update_work_shift(ma_ca, request.get_json(silent=True) or {})
@@ -552,7 +545,7 @@ def update_shift(ma_ca):
 
 
 @app.post('/api/shifts/<int:ma_ca>/status')
-@require_clone_test_db_writes
+@legacy_write_api_retired
 @admin_required
 def set_shift_status(ma_ca):
     data=request.get_json(silent=True) or {}
@@ -594,7 +587,7 @@ def get_employee(ma_nv):
 
 
 @app.route('/api/employees', methods=['POST'])
-@require_clone_test_db_writes
+@legacy_write_api_retired
 @admin_required
 def create_employee():
     data = request.get_json()
@@ -612,7 +605,7 @@ def create_employee():
 
 
 @app.route('/api/employees/<int:ma_nv>', methods=['PUT'])
-@require_clone_test_db_writes
+@legacy_write_api_retired
 @admin_required
 def update_employee(ma_nv):
     data = request.get_json()
@@ -636,7 +629,7 @@ def update_employee(ma_nv):
 
 
 @app.post('/api/employees/<int:ma_nv>/leave')
-@require_clone_test_db_writes
+@legacy_write_api_retired
 @admin_required
 def soft_delete_employee(ma_nv):
     result=services.set_employee_leave_status(ma_nv,True)
@@ -644,7 +637,7 @@ def soft_delete_employee(ma_nv):
 
 
 @app.post('/api/employees/<int:ma_nv>/restore')
-@require_clone_test_db_writes
+@legacy_write_api_retired
 @admin_required
 def restore_employee(ma_nv):
     result=services.set_employee_leave_status(ma_nv,False)
@@ -717,7 +710,7 @@ def _request_ai1_json(method, path, payload=None):
 
 
 @app.route('/api/employees/<int:ma_nv>/face/register', methods=['POST'])
-@require_clone_test_db_writes
+@legacy_write_api_retired
 @admin_required
 def register_face(ma_nv):
     from base64 import b64decode

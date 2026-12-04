@@ -348,7 +348,7 @@ final class ShiftController
         }
 
         try {
-            if (!$this->shifts->createShift($values['TenCa'], $values['GioBatDau'], $values['GioKetThuc'])) {
+            if (!$this->shifts->createShift($values['TenCa'], $values['GioBatDau'], $values['GioKetThuc'], $values['LoaiCa'])) {
                 $this->renderPage(
                     $this->returnDate(), [], [], null, $values, [], null,
                     'Ca làm việc này đã tồn tại.', 422
@@ -387,7 +387,7 @@ final class ShiftController
         }
 
         try {
-            $result = $this->shifts->updateShift($shiftId, $values['TenCa'], $values['GioBatDau'], $values['GioKetThuc']);
+            $result = $this->shifts->updateShift($shiftId, $values['TenCa'], $values['GioBatDau'], $values['GioKetThuc'], $values['LoaiCa']);
             if ($result === 'duplicate') {
                 $this->renderPage(
                     $this->returnDate(), [], [], null, $values, [], $shiftId,
@@ -484,6 +484,27 @@ final class ShiftController
         $this->redirectToShifts();
     }
 
+    public function saveWorkSessionMergeGap(): void
+    {
+        AuthController::requireAdmin();
+        $this->requireCsrf();
+        $minutes = filter_var($_POST['WorkSessionMergeGapMinutes'] ?? null, FILTER_VALIDATE_INT);
+        if (!is_int($minutes) || $minutes < 0 || $minutes > 1440) {
+            $_SESSION['shift_error'] = 'Khoảng cách gộp phải là số phút từ 0 đến 1440.';
+            $this->redirectToShifts();
+        }
+        try {
+            $this->shifts->saveWorkSessionMergeGapMinutes($minutes);
+            $_SESSION['shift_success'] = 'Đã lưu khoảng cách gộp phiên ' . $minutes . ' phút.';
+        } catch (Throwable $exception) {
+            error_log('Work-session merge-gap update failed: ' . $exception->getMessage());
+            $_SESSION['shift_error'] = $exception instanceof RuntimeException
+                ? $exception->getMessage()
+                : 'Không thể lưu cấu hình gộp phiên.';
+        }
+        $this->redirectToShifts();
+    }
+
     private function renderPage(
         ?string $date = null,
         array $formValues = [],
@@ -504,7 +525,7 @@ final class ShiftController
         }
 
         $formValues += ['MaNV' => '', 'MaCa' => '', 'NgayLamViec' => $selectedDate];
-        $shiftFormValues += ['TenCa' => '', 'GioBatDau' => '', 'GioKetThuc' => ''];
+        $shiftFormValues += ['TenCa' => '', 'GioBatDau' => '', 'GioKetThuc' => '', 'LoaiCa' => 'THUONG'];
         $bulkFormValues = $_SESSION['shift_bulk_form_values'] ?? [];
         unset($_SESSION['shift_bulk_form_values']);
         if (!is_array($bulkFormValues)) {
@@ -540,6 +561,7 @@ final class ShiftController
             $employees = $this->shifts->findEmployees();
             $availableShifts = $this->shifts->findActive();
             $allShifts = $this->shifts->findAll();
+            $mergeGapMinutes = $this->shifts->getWorkSessionMergeGapMinutes();
 
             if ($editingAssignmentId !== null) {
                 $assignment = $this->shifts->findAssignmentById($editingAssignmentId);
@@ -567,6 +589,7 @@ final class ShiftController
                             'TenCa' => (string)$shift['TenCa'],
                             'GioBatDau' => substr((string)$shift['GioBatDau'], 0, 5),
                             'GioKetThuc' => substr((string)$shift['GioKetThuc'], 0, 5),
+                            'LoaiCa' => (string)($shift['LoaiCa'] ?? 'THUONG'),
                         ];
                     }
                     $shiftTimeLocked = $this->shifts->hasAttendance($editingShiftId);
@@ -578,12 +601,14 @@ final class ShiftController
             error_log('Shift page read failed: ' . $exception->getMessage());
             http_response_code(500);
             $employees = $availableShifts = $allShifts = $assignments = [];
+            $mergeGapMinutes = 30;
             $error = 'Không thể tải dữ liệu ca làm việc. Vui lòng kiểm tra kết nối cơ sở dữ liệu.';
         }
 
         if ($responseStatus !== null) {
             http_response_code($responseStatus);
         }
+        $mergeGapMinutes = $mergeGapMinutes ?? 30;
         $csrfToken = CsrfToken::token();
         $currentWeekStart = (new DateTimeImmutable($today))->modify('monday this week')->format('Y-m-d');
         $nextWeekStart = (new DateTimeImmutable($currentWeekStart))->modify('+7 days')->format('Y-m-d');
@@ -607,11 +632,13 @@ final class ShiftController
         $name = trim((string)($_POST['TenCa'] ?? ''));
         $start = $this->normalizeTime(trim((string)($_POST['GioBatDau'] ?? '')));
         $end = $this->normalizeTime(trim((string)($_POST['GioKetThuc'] ?? '')));
+        $shiftType = strtoupper(trim((string)($_POST['LoaiCa'] ?? 'THUONG')));
 
         return [
             'TenCa' => $name,
             'GioBatDau' => $start ?? trim((string)($_POST['GioBatDau'] ?? '')),
             'GioKetThuc' => $end ?? trim((string)($_POST['GioKetThuc'] ?? '')),
+            'LoaiCa' => $shiftType,
             '_NormalizedStart' => $start,
             '_NormalizedEnd' => $end,
         ];
@@ -627,6 +654,7 @@ final class ShiftController
             $errors['TenCa'] = 'Tên ca không được vượt quá 100 ký tự.';
         }
 
+        if (!in_array($values['LoaiCa'], ['THUONG', 'TANG_CA'], true)) $errors['LoaiCa'] = 'Loại ca không hợp lệ.';
         $start = $values['_NormalizedStart'];
         $end = $values['_NormalizedEnd'];
         if ($start === null) {
@@ -635,10 +663,8 @@ final class ShiftController
         if ($end === null) {
             $errors['GioKetThuc'] = 'Giờ kết thúc không hợp lệ.';
         }
-        if ($start !== null && $end !== null && $start >= $end) {
-            $errors['GioKetThuc'] = $start > $end
-                ? 'Hệ thống hiện chưa hỗ trợ ca làm việc qua đêm.'
-                : 'Giờ kết thúc phải sau giờ bắt đầu.';
+        if ($start !== null && $end !== null && $start === $end) {
+            $errors['GioKetThuc'] = 'Giờ bắt đầu và kết thúc không được trùng nhau.';
         }
 
         if ($start !== null) {

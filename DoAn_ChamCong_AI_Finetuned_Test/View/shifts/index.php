@@ -1,60 +1,60 @@
 <?php require __DIR__ . '/../layouts/header.php'; ?>
 <?php $shiftTab = $activeTab ?? 'assignments'; ?>
 <?php $showBulkForm = (($_GET['action'] ?? '') === 'bulk_assign_shift') || (($_GET['bulk'] ?? '') === '1'); ?>
-<?php $bulkSelectedEmployees = array_map('strval', is_array($bulkFormValues['MaVV'] ?? null) ? $bulkFormValues['MaVV'] : []); ?>
+<?php $bulkSelectedEmployees = array_map('strval', is_array($bulkFormValues['MaNV'] ?? null) ? $bulkFormValues['MaNV'] : []); ?>
 <?php $bulkSelectedWeekdays = array_map('intval', is_array($bulkFormValues['ThuApDung'] ?? null) ? $bulkFormValues['ThuApDung'] : $defaultWeekdays); ?>
 <main class="page-container">
     <section class="workspace shift-workspace" aria-label="<?= $shiftTab === 'shifts' ? 'Quản lý ca làm việc' : 'Phân ca nhân viên' ?>">
         <h1 class="visually-hidden"><?= $shiftTab === 'shifts' ? 'Ca làm việc' : 'Phân ca' ?></h1>
 
     <?php if ($successMessage !== null): ?>
-        <div class="notice notice--success" role="status"><?= htmlspecialchars((string)$successMessage, EVT_QUOTES | EVT_SUBSTITUTE, 'UTF-8') ?></div>
+        <div class="notice notice--success" role="status"><?= htmlspecialchars((string)$successMessage, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></div>
     <?php endif; ?>
     <?php if ($error !== null): ?>
-        <div class="notice notice--error" role="alert"><?= htmlspecialchars($error, EVT_QUOTES | EVT_SUBSTITUTE, 'UTF-8') ?></div>
+        <div class="notice notice--error" role="alert"><?= htmlspecialchars($error, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></div>
     <?php endif; ?>
 
     <?php if ($shiftTab === 'assignments'): ?>
     <section class="workspace-section shift-assignment-form" aria-label="Phân ca nhân viên">
         <form class="employee-form" method="post" action="/?action=assign_shift">
-            <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken, EVT_QUOTES, 'UTF-8') ?>">
+            <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
             <input type="hidden" name="return_tab" value="assignments">
             <?php if ($editingAssignmentId !== null): ?><input type="hidden" name="MaPhanCa" value="<?= (int)$editingAssignmentId ?>"><?php endif; ?>
             <div class="filter-grid">
                 <div class="form-field">
-                    <label for="assignment-work-date">Vgày làm việc *</label>
-                    <input id="assignment-work-date" type="date" name="VgayLamViec" value="<?= htmlspecialchars((string)($formValues['VgayLamViec'] ?? $selectedDate), EVT_QUOTES, 'UTF-8') ?>" required <?= $editingAssignmentId !== null ? 'readonly' : '' ?> aria-invalid="<?= isset($errors['VgayLamViec']) ? 'true' : 'false' ?>">
-                    <?php if (isset($errors['VgayLamViec'])): ?><p class="field-error" role="alert"><?= htmlspecialchars($errors['VgayLamViec'], EVT_QUOTES | EVT_SUBSTITUTE, 'UTF-8') ?></p><?php endif; ?>
+                    <label for="assignment-work-date">Ngày làm việc *</label>
+                    <input id="assignment-work-date" type="date" name="NgayLamViec" value="<?= htmlspecialchars((string)($formValues['NgayLamViec'] ?? $selectedDate), ENT_QUOTES, 'UTF-8') ?>" required <?= $editingAssignmentId !== null ? 'readonly' : '' ?> aria-invalid="<?= isset($errors['NgayLamViec']) ? 'true' : 'false' ?>">
+                    <?php if (isset($errors['NgayLamViec'])): ?><p class="field-error" role="alert"><?= htmlspecialchars($errors['NgayLamViec'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></p><?php endif; ?>
                 </div>
                 <div class="form-field">
-                    <label for="shift-employee-search">Vhân viên *</label>
+                    <label for="shift-employee-search">Nhân viên *</label>
                     <?php
-                    $selectedEmployeeId = (string)($formValues['MaVV'] ?? '');
+                    $selectedEmployeeId = (string)($formValues['MaNV'] ?? '');
                     $selectedEmployeeLabel = '';
                     foreach ($employees as $employee) {
-                        if ((string)$employee['MaVV'] === $selectedEmployeeId) {
-                            $selectedEmployeeLabel = 'VV' . str_pad((string)$employee['MaVV'], 3, '0', STR_PAD_LEFT) . ' · ' . (string)($employee['HoTen'] ?? '');
+                        if ((string)$employee['MaNV'] === $selectedEmployeeId) {
+                            $selectedEmployeeLabel = 'NV' . str_pad((string)$employee['MaNV'], 3, '0', STR_PAD_LEFT) . ' · ' . (string)($employee['HoTen'] ?? '');
                             break;
                         }
                     }
                     ?>
                     <?php if ($editingAssignmentId !== null): ?>
-                        <input type="text" value="<?= htmlspecialchars($selectedEmployeeLabel, EVT_QUOTES | EVT_SUBSTITUTE, 'UTF-8') ?>" disabled aria-label="Vhân viên đang được phân ca">
-                        <input type="hidden" name="MaVV" value="<?= htmlspecialchars($selectedEmployeeId, EVT_QUOTES, 'UTF-8') ?>">
+                        <input type="text" value="<?= htmlspecialchars($selectedEmployeeLabel, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" disabled aria-label="Nhân viên đang được phân ca">
+                        <input type="hidden" name="MaNV" value="<?= htmlspecialchars($selectedEmployeeId, ENT_QUOTES, 'UTF-8') ?>">
                     <?php else: ?>
                         <div class="shift-employee-combobox" id="shift-employee-combobox">
-                            <input id="shift-employee-search" type="search" value="<?= htmlspecialchars($selectedEmployeeLabel, EVT_QUOTES | EVT_SUBSTITUTE, 'UTF-8') ?>" placeholder="Tìm theo mã hoặc tên…" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="shift-employee-options" aria-invalid="<?= isset($errors['MaVV']) ? 'true' : 'false' ?>" required>
-                            <input id="shift-employee-id" type="hidden" name="MaVV" value="<?= htmlspecialchars($selectedEmployeeId, EVT_QUOTES, 'UTF-8') ?>">
+                            <input id="shift-employee-search" type="search" value="<?= htmlspecialchars($selectedEmployeeLabel, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" placeholder="Tìm theo mã hoặc tên…" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="shift-employee-options" aria-invalid="<?= isset($errors['MaNV']) ? 'true' : 'false' ?>" required>
+                            <input id="shift-employee-id" type="hidden" name="MaNV" value="<?= htmlspecialchars($selectedEmployeeId, ENT_QUOTES, 'UTF-8') ?>">
                             <div class="shift-employee-combobox__options" id="shift-employee-options" role="listbox" aria-label="Kết quả nhân viên" hidden>
                                 <?php foreach ($employees as $employee): ?>
-                                    <?php $id = (int)$employee['MaVV']; $label = 'VV' . str_pad((string)$id, 3, '0', STR_PAD_LEFT) . ' · ' . (string)($employee['HoTen'] ?? ''); ?>
-                                    <button type="button" class="shift-employee-combobox__option" id="shift-employee-option-<?= $id ?>" role="option" aria-selected="<?= $selectedEmployeeId === (string)$id ? 'true' : 'false' ?>" data-employee-id="<?= $id ?>" data-employee-label="<?= htmlspecialchars($label, EVT_QUOTES | EVT_SUBSTITUTE, 'UTF-8') ?>"><?= htmlspecialchars($label, EVT_QUOTES | EVT_SUBSTITUTE, 'UTF-8') ?></button>
+                                    <?php $id = (int)$employee['MaNV']; $label = 'NV' . str_pad((string)$id, 3, '0', STR_PAD_LEFT) . ' · ' . (string)($employee['HoTen'] ?? ''); ?>
+                                    <button type="button" class="shift-employee-combobox__option" id="shift-employee-option-<?= $id ?>" role="option" aria-selected="<?= $selectedEmployeeId === (string)$id ? 'true' : 'false' ?>" data-employee-id="<?= $id ?>" data-employee-label="<?= htmlspecialchars($label, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>"><?= htmlspecialchars($label, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></button>
                                 <?php endforeach; ?>
                                 <p class="shift-employee-combobox__empty" hidden>Không tìm thấy nhân viên phù hợp.</p>
                             </div>
                         </div>
                     <?php endif; ?>
-                    <?php if (isset($errors['MaVV'])): ?><p class="field-error"><?= htmlspecialchars($errors['MaVV'], EVT_QUOTES | EVT_SUBSTITUTE, 'UTF-8') ?></p><?php endif; ?>
+                    <?php if (isset($errors['MaNV'])): ?><p class="field-error"><?= htmlspecialchars($errors['MaNV'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></p><?php endif; ?>
                 </div>
                 <div class="form-field">
                     <label for="shift-id">Ca làm việc</label>
@@ -72,7 +72,7 @@
                             foreach ($allShifts as $historicalShift):
                                 if ((string)$historicalShift['MaCa'] === (string)$formValues['MaCa']): ?>
                                     <option value="<?= (int)$historicalShift['MaCa'] ?>" selected disabled>
-                                        <?= htmlspecialchars((string)$historicalShift['TenCa'], EVT_QUOTES | EVT_SUBSTITUTE, 'UTF-8') ?> (Vgừng sử dụng)
+                                        <?= htmlspecialchars((string)$historicalShift['TenCa'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?> (Ngừng sử dụng)
                                     </option>
                                 <?php endif;
                             endforeach;
@@ -81,11 +81,11 @@
                         <?php foreach ($availableShifts as $shift): ?>
                             <?php $id = (int)$shift['MaCa']; ?>
                             <option value="<?= $id ?>" <?= (string)($formValues['MaCa'] ?? '') === (string)$id ? 'selected' : '' ?>>
-                                <?= htmlspecialchars((string)$shift['TenCa'], EVT_QUOTES | EVT_SUBSTITUTE, 'UTF-8') ?> (<?= ($shift['LoaiCa'] ?? 'THUOVG') === 'TAVG_CA' ? 'Tăng ca · ' : 'Ca thường · ' ?><?= htmlspecialchars(substr((string)$shift['GioBatDau'], 0, 5), EVT_QUOTES, 'UTF-8') ?>–<?= htmlspecialchars(substr((string)$shift['GioKetThuc'], 0, 5), EVT_QUOTES, 'UTF-8') ?>)
+                                <?= htmlspecialchars((string)$shift['TenCa'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?> (<?= ($shift['LoaiCa'] ?? 'THUONG') === 'TANG_CA' ? 'Tăng ca · ' : 'Ca thường · ' ?><?= htmlspecialchars(substr((string)$shift['GioBatDau'], 0, 5), ENT_QUOTES, 'UTF-8') ?>–<?= htmlspecialchars(substr((string)$shift['GioKetThuc'], 0, 5), ENT_QUOTES, 'UTF-8') ?>)
                             </option>
                         <?php endforeach; ?>
                     </select>
-                    <?php if (isset($errors['MaCa'])): ?><p class="field-error"><?= htmlspecialchars($errors['MaCa'], EVT_QUOTES | EVT_SUBSTITUTE, 'UTF-8') ?></p><?php endif; ?>
+                    <?php if (isset($errors['MaCa'])): ?><p class="field-error"><?= htmlspecialchars($errors['MaCa'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></p><?php endif; ?>
                 </div>
             </div>
             <div class="form-actions">
@@ -99,15 +99,15 @@
         <details class="shift-batch-details"<?= $showBulkForm ? ' open' : '' ?>>
             <summary class="button button--secondary">Phân ca hàng loạt</summary>
             <form class="employee-form shift-bulk-form" method="post" action="/?action=bulk_assign_shift">
-                <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken, EVT_QUOTES, 'UTF-8') ?>">
+                <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
                 <input type="hidden" name="return_tab" value="assignments">
-                <input type="hidden" name="return_date" value="<?= htmlspecialchars($selectedDate, EVT_QUOTES, 'UTF-8') ?>">
+                <input type="hidden" name="return_date" value="<?= htmlspecialchars($selectedDate, ENT_QUOTES, 'UTF-8') ?>">
                 <fieldset class="shift-employee-picker">
-                    <legend>Vhân viên *</legend>
+                    <legend>Nhân viên *</legend>
                     <div class="shift-employee-picker__toolbar">
                         <div class="form-field shift-employee-picker__search">
                             <label for="bulk-employee-search">Tìm theo mã hoặc tên</label>
-                            <input id="bulk-employee-search" type="search" placeholder="Ví dụ: VV022 hoặc Vguyễn" autocomplete="off" aria-controls="bulk-employee-options">
+                            <input id="bulk-employee-search" type="search" placeholder="Tìm theo mã hoặc tên nhân viên" autocomplete="off" aria-controls="bulk-employee-options">
                         </div>
                         <div class="shift-employee-picker__actions">
                             <button class="button button--secondary button--small" type="button" id="bulk-select-filtered">Chọn tất cả kết quả</button>
@@ -117,10 +117,10 @@
                     </div>
                     <div class="shift-employee-options" id="bulk-employee-options">
                         <?php foreach ($employees as $employee): ?>
-                            <?php $employeeId = (int)$employee['MaVV']; ?>
+                            <?php $employeeId = (int)$employee['MaNV']; ?>
                             <label data-employee-option>
-                                <input type="checkbox" name="MaVV[]" value="<?= $employeeId ?>" <?= in_array((string)$employeeId, $bulkSelectedEmployees, true) ? 'checked' : '' ?>>
-                                <span>VV<?= str_pad((string)$employeeId, 3, '0', STR_PAD_LEFT) ?> · <?= htmlspecialchars((string)$employee['HoTen'], EVT_QUOTES | EVT_SUBSTITUTE, 'UTF-8') ?></span>
+                                <input type="checkbox" name="MaNV[]" value="<?= $employeeId ?>" <?= in_array((string)$employeeId, $bulkSelectedEmployees, true) ? 'checked' : '' ?>>
+                                <span>NV<?= str_pad((string)$employeeId, 3, '0', STR_PAD_LEFT) ?> · <?= htmlspecialchars((string)$employee['HoTen'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></span>
                             </label>
                         <?php endforeach; ?>
                         <p class="shift-employee-picker__empty" id="bulk-employee-no-results" hidden>Không tìm thấy nhân viên phù hợp.</p>
@@ -133,24 +133,24 @@
                             <option value="">Chọn ca</option>
                             <?php foreach ($availableShifts as $shift): ?>
                                 <option value="<?= (int)$shift['MaCa'] ?>" <?= (string)($bulkFormValues['MaCa'] ?? '') === (string)$shift['MaCa'] ? 'selected' : '' ?>>
-                                    <?= htmlspecialchars((string)$shift['TenCa'], EVT_QUOTES | EVT_SUBSTITUTE, 'UTF-8') ?> (<?= ($shift['LoaiCa'] ?? 'THUOVG') === 'TAVG_CA' ? 'Tăng ca · ' : 'Ca thường · ' ?><?= htmlspecialchars(substr((string)$shift['GioBatDau'], 0, 5), EVT_QUOTES, 'UTF-8') ?>–<?= htmlspecialchars(substr((string)$shift['GioKetThuc'], 0, 5), EVT_QUOTES, 'UTF-8') ?>)
+                                    <?= htmlspecialchars((string)$shift['TenCa'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?> (<?= ($shift['LoaiCa'] ?? 'THUONG') === 'TANG_CA' ? 'Tăng ca · ' : 'Ca thường · ' ?><?= htmlspecialchars(substr((string)$shift['GioBatDau'], 0, 5), ENT_QUOTES, 'UTF-8') ?>–<?= htmlspecialchars(substr((string)$shift['GioKetThuc'], 0, 5), ENT_QUOTES, 'UTF-8') ?>)
                                 </option>
                             <?php endforeach; ?>
                         </select>
                     </div>
                     <div class="form-field">
                         <label for="bulk-start-date">Từ ngày *</label>
-                        <input id="bulk-start-date" type="date" name="TuVgay" value="<?= htmlspecialchars((string)($bulkFormValues['TuVgay'] ?? $selectedDate), EVT_QUOTES, 'UTF-8') ?>" required>
+                        <input id="bulk-start-date" type="date" name="TuNgay" value="<?= htmlspecialchars((string)($bulkFormValues['TuNgay'] ?? $selectedDate), ENT_QUOTES, 'UTF-8') ?>" required>
                     </div>
                     <div class="form-field">
                         <label for="bulk-end-date">Đến ngày *</label>
-                        <input id="bulk-end-date" type="date" name="DenVgay" value="<?= htmlspecialchars((string)($bulkFormValues['DenVgay'] ?? $bulkEndDate), EVT_QUOTES, 'UTF-8') ?>" required>
+                        <input id="bulk-end-date" type="date" name="DenNgay" value="<?= htmlspecialchars((string)($bulkFormValues['DenNgay'] ?? $bulkEndDate), ENT_QUOTES, 'UTF-8') ?>" required>
                     </div>
                 </div>
                 <fieldset class="shift-weekday-picker">
-                    <legend>Vgày áp dụng *</legend>
+                    <legend>Ngày áp dụng *</legend>
                     <div class="shift-weekday-options">
-                        <?php foreach ([1 => 'T2', 2 => 'T3', 3 => 'T4', 4 => 'T5', 5 => 'T6', 6 => 'T7', 7 => 'CV'] as $weekday => $label): ?>
+                        <?php foreach ([1 => 'T2', 2 => 'T3', 3 => 'T4', 4 => 'T5', 5 => 'T6', 6 => 'T7', 7 => 'CN'] as $weekday => $label): ?>
                             <label><input type="checkbox" name="ThuApDung[]" value="<?= $weekday ?>" <?= in_array($weekday, $bulkSelectedWeekdays, true) ? 'checked' : '' ?>> <?= $label ?></label>
                         <?php endforeach; ?>
                     </div>
@@ -162,17 +162,17 @@
         <details class="shift-batch-details">
             <summary class="button button--secondary">Copy tuần trước</summary>
             <form class="employee-form shift-copy-week-form" method="post" action="/?action=copy_week_shifts">
-                <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken, EVT_QUOTES, 'UTF-8') ?>">
+                <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
                 <input type="hidden" name="return_tab" value="assignments">
-                <input type="hidden" name="return_date" value="<?= htmlspecialchars($selectedDate, EVT_QUOTES, 'UTF-8') ?>">
+                <input type="hidden" name="return_date" value="<?= htmlspecialchars($selectedDate, ENT_QUOTES, 'UTF-8') ?>">
                 <div class="filter-grid">
                     <div class="form-field">
                         <label for="source-week">Tuần nguồn, bắt đầu thứ Hai *</label>
-                        <input id="source-week" type="date" name="TuanVguon" value="<?= htmlspecialchars($currentWeekStart, EVT_QUOTES, 'UTF-8') ?>" required>
+                        <input id="source-week" type="date" name="TuanNguon" value="<?= htmlspecialchars($currentWeekStart, ENT_QUOTES, 'UTF-8') ?>" required>
                     </div>
                     <div class="form-field">
                         <label for="target-week">Tuần đích, bắt đầu thứ Hai *</label>
-                        <input id="target-week" type="date" name="TuanDich" value="<?= htmlspecialchars($nextWeekStart, EVT_QUOTES, 'UTF-8') ?>" required>
+                        <input id="target-week" type="date" name="TuanDich" value="<?= htmlspecialchars($nextWeekStart, ENT_QUOTES, 'UTF-8') ?>" required>
                     </div>
                 </div>
                 <p class="field-hint">Lịch trong tuần nguồn sẽ được chép sang cùng thứ của tuần kế tiếp.</p>
@@ -186,7 +186,7 @@
                 <input type="hidden" name="action" value="shifts">
                 <input type="hidden" name="tab" value="assignments">
                 <strong><?= count($assignments) ?> phân ca</strong>
-                <label for="assignment-date">Vgày<input id="assignment-date" type="date" name="date" value="<?= htmlspecialchars($selectedDate, EVT_QUOTES, 'UTF-8') ?>" required></label>
+                <label for="assignment-date">Ngày<input id="assignment-date" type="date" name="date" value="<?= htmlspecialchars($selectedDate, ENT_QUOTES, 'UTF-8') ?>" required></label>
                 <button class="button button--secondary button--small" type="submit">Xem</button>
             </form>
         <?php if ($error === null && $assignments === []): ?>
@@ -194,22 +194,22 @@
         <?php elseif ($assignments !== []): ?>
             <div class="table-scroll">
                 <table class="employee-table data-table">
-                    <caption class="visually-hidden">Phân ca nhân viên ngày <?= htmlspecialchars($selectedDate, EVT_QUOTES, 'UTF-8') ?></caption>
+                    <caption class="visually-hidden">Phân ca nhân viên ngày <?= htmlspecialchars($selectedDate, ENT_QUOTES, 'UTF-8') ?></caption>
                     <thead><tr><th>Mã nhân viên</th><th>Họ tên</th><th>Ca</th><th>Thời gian</th><th>Thao tác</th></tr></thead>
                     <tbody>
                     <?php foreach ($assignments as $assignment): ?>
-                        <?php $id = (int)$assignment['MaVV']; ?>
+                        <?php $id = (int)$assignment['MaNV']; ?>
                         <tr>
-                            <td><span class="employee-code">VV<?= str_pad((string)$id, 3, '0', STR_PAD_LEFT) ?></span></td>
-                            <td><?= htmlspecialchars((string)($assignment['HoTen'] ?? ''), EVT_QUOTES | EVT_SUBSTITUTE, 'UTF-8') ?></td>
-                            <td><?= htmlspecialchars((string)$assignment['TenCa'], EVT_QUOTES | EVT_SUBSTITUTE, 'UTF-8') ?></td>
-                            <td><?= htmlspecialchars(substr((string)$assignment['GioBatDau'], 0, 5), EVT_QUOTES, 'UTF-8') ?>–<?= htmlspecialchars(substr((string)$assignment['GioKetThuc'], 0, 5), EVT_QUOTES, 'UTF-8') ?></td>
+                            <td><span class="employee-code">NV<?= str_pad((string)$id, 3, '0', STR_PAD_LEFT) ?></span></td>
+                            <td><?= htmlspecialchars((string)($assignment['HoTen'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></td>
+                            <td><?= htmlspecialchars((string)$assignment['TenCa'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></td>
+                            <td><?= htmlspecialchars(substr((string)$assignment['GioBatDau'], 0, 5), ENT_QUOTES, 'UTF-8') ?>–<?= htmlspecialchars(substr((string)$assignment['GioKetThuc'], 0, 5), ENT_QUOTES, 'UTF-8') ?></td>
                             <td class="shift-actions">
                                 <a class="text-action" href="/?action=shifts&amp;tab=assignments&amp;date=<?= rawurlencode($selectedDate) ?>&amp;edit_assignment=<?= (int)$assignment['MaPhanCa'] ?>">Đổi ca</a>
                                 <form method="post" action="/?action=unassign_shift" class="inline-action-form">
-                                    <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken, EVT_QUOTES, 'UTF-8') ?>">
+                                    <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
                                     <input type="hidden" name="return_tab" value="assignments">
-                                    <input type="hidden" name="return_date" value="<?= htmlspecialchars($selectedDate, EVT_QUOTES, 'UTF-8') ?>">
+                                    <input type="hidden" name="return_date" value="<?= htmlspecialchars($selectedDate, ENT_QUOTES, 'UTF-8') ?>">
                                     <input type="hidden" name="MaPhanCa" value="<?= (int)$assignment['MaPhanCa'] ?>">
                                     <button class="button button--secondary button--small button--danger-text" type="submit">Hủy phân ca</button>
                                 </form>
@@ -225,7 +225,7 @@
 
     <section class="workspace-section" aria-label="Cấu hình gộp phiên làm việc">
         <form class="employee-form" method="post" action="/?action=save_work_session_merge_gap">
-            <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken, EVT_QUOTES, 'UTF-8') ?>">
+            <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
             <input type="hidden" name="return_tab" value="shifts">
             <div class="filter-grid">
                 <div class="form-field">
@@ -254,32 +254,32 @@
                     </div>
                 </div>
                 <form class="employee-form" method="post" action="/?action=update_shift">
-                    <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken, EVT_QUOTES, 'UTF-8') ?>">
+                    <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
                     <input type="hidden" name="return_tab" value="shifts">
                     <input type="hidden" name="MaCa" value="<?= (int)$editingShiftId ?>">
-                    <input type="hidden" name="return_date" value="<?= htmlspecialchars($selectedDate, EVT_QUOTES, 'UTF-8') ?>">
+                    <input type="hidden" name="return_date" value="<?= htmlspecialchars($selectedDate, ENT_QUOTES, 'UTF-8') ?>">
                     <div class="filter-grid">
                         <div class="form-field">
                             <label for="shift-type-edit">Loại ca *</label>
                             <select id="shift-type-edit" name="LoaiCa" required>
-                                <option value="THUOVG" <?= ($shiftFormValues['LoaiCa'] ?? 'THUOVG') === 'THUOVG' ? 'selected' : '' ?>>Ca thường</option>
-                                <option value="TAVG_CA" <?= ($shiftFormValues['LoaiCa'] ?? 'THUOVG') === 'TAVG_CA' ? 'selected' : '' ?>>Ca tăng ca</option>
+                                <option value="THUONG" <?= ($shiftFormValues['LoaiCa'] ?? 'THUONG') === 'THUONG' ? 'selected' : '' ?>>Ca thường</option>
+                                <option value="TANG_CA" <?= ($shiftFormValues['LoaiCa'] ?? 'THUONG') === 'TANG_CA' ? 'selected' : '' ?>>Ca tăng ca</option>
                             </select>
                         </div>
                         <div class="form-field">
                             <label for="shift-name-edit">Tên ca *</label>
-                            <input id="shift-name-edit" name="TenCa" maxlength="100" required value="<?= htmlspecialchars((string)$shiftFormValues['TenCa'], EVT_QUOTES | EVT_SUBSTITUTE, 'UTF-8') ?>" aria-invalid="<?= isset($shiftErrors['TenCa']) ? 'true' : 'false' ?>">
-                            <?php if (isset($shiftErrors['TenCa'])): ?><p class="field-error"><?= htmlspecialchars($shiftErrors['TenCa'], EVT_QUOTES | EVT_SUBSTITUTE, 'UTF-8') ?></p><?php endif; ?>
+                            <input id="shift-name-edit" name="TenCa" maxlength="100" required value="<?= htmlspecialchars((string)$shiftFormValues['TenCa'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" aria-invalid="<?= isset($shiftErrors['TenCa']) ? 'true' : 'false' ?>">
+                            <?php if (isset($shiftErrors['TenCa'])): ?><p class="field-error"><?= htmlspecialchars($shiftErrors['TenCa'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></p><?php endif; ?>
                         </div>
                         <div class="form-field">
                             <label for="shift-start-edit">Giờ bắt đầu *</label>
-                            <input id="shift-start-edit" type="time" step="1" name="GioBatDau" required value="<?= htmlspecialchars(substr((string)$shiftFormValues['GioBatDau'], 0, 8), EVT_QUOTES, 'UTF-8') ?>" <?= $shiftTimeLocked ? 'readonly' : '' ?> aria-invalid="<?= isset($shiftErrors['GioBatDau']) ? 'true' : 'false' ?>">
-                            <?php if (isset($shiftErrors['GioBatDau'])): ?><p class="field-error"><?= htmlspecialchars($shiftErrors['GioBatDau'], EVT_QUOTES | EVT_SUBSTITUTE, 'UTF-8') ?></p><?php endif; ?>
+                            <input id="shift-start-edit" type="time" step="1" name="GioBatDau" required value="<?= htmlspecialchars(substr((string)$shiftFormValues['GioBatDau'], 0, 8), ENT_QUOTES, 'UTF-8') ?>" <?= $shiftTimeLocked ? 'readonly' : '' ?> aria-invalid="<?= isset($shiftErrors['GioBatDau']) ? 'true' : 'false' ?>">
+                            <?php if (isset($shiftErrors['GioBatDau'])): ?><p class="field-error"><?= htmlspecialchars($shiftErrors['GioBatDau'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></p><?php endif; ?>
                         </div>
                         <div class="form-field">
                             <label for="shift-end-edit">Giờ kết thúc *</label>
-                            <input id="shift-end-edit" type="time" step="1" name="GioKetThuc" required value="<?= htmlspecialchars(substr((string)$shiftFormValues['GioKetThuc'], 0, 8), EVT_QUOTES, 'UTF-8') ?>" <?= $shiftTimeLocked ? 'readonly' : '' ?> aria-invalid="<?= isset($shiftErrors['GioKetThuc']) ? 'true' : 'false' ?>">
-                            <?php if (isset($shiftErrors['GioKetThuc'])): ?><p class="field-error"><?= htmlspecialchars($shiftErrors['GioKetThuc'], EVT_QUOTES | EVT_SUBSTITUTE, 'UTF-8') ?></p><?php endif; ?>
+                            <input id="shift-end-edit" type="time" step="1" name="GioKetThuc" required value="<?= htmlspecialchars(substr((string)$shiftFormValues['GioKetThuc'], 0, 8), ENT_QUOTES, 'UTF-8') ?>" <?= $shiftTimeLocked ? 'readonly' : '' ?> aria-invalid="<?= isset($shiftErrors['GioKetThuc']) ? 'true' : 'false' ?>">
+                            <?php if (isset($shiftErrors['GioKetThuc'])): ?><p class="field-error"><?= htmlspecialchars($shiftErrors['GioKetThuc'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></p><?php endif; ?>
                         </div>
                     </div>
                     <div class="form-actions">
@@ -289,34 +289,34 @@
                 </form>
             </div>
         <?php else: ?>
-            <details class="shift-create-details" <?= array_key_exists('_VormalizedStart', $shiftFormValues) ? 'open' : '' ?>>
+            <details class="shift-create-details" <?= array_key_exists('_NormalizedStart', $shiftFormValues) ? 'open' : '' ?>>
                 <summary class="button button--primary">+ Thêm ca</summary>
                 <form class="employee-form shift-create-form" method="post" action="/?action=create_shift">
-                    <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken, EVT_QUOTES, 'UTF-8') ?>">
+                    <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
                     <input type="hidden" name="return_tab" value="shifts">
-                    <input type="hidden" name="return_date" value="<?= htmlspecialchars($selectedDate, EVT_QUOTES, 'UTF-8') ?>">
+                    <input type="hidden" name="return_date" value="<?= htmlspecialchars($selectedDate, ENT_QUOTES, 'UTF-8') ?>">
                     <div class="filter-grid">
                         <div class="form-field">
                             <label for="shift-type-new">Loại ca *</label>
                             <select id="shift-type-new" name="LoaiCa" required>
-                                <option value="THUOVG" <?= ($shiftFormValues['LoaiCa'] ?? 'THUOVG') === 'THUOVG' ? 'selected' : '' ?>>Ca thường</option>
-                                <option value="TAVG_CA" <?= ($shiftFormValues['LoaiCa'] ?? 'THUOVG') === 'TAVG_CA' ? 'selected' : '' ?>>Ca tăng ca</option>
+                                <option value="THUONG" <?= ($shiftFormValues['LoaiCa'] ?? 'THUONG') === 'THUONG' ? 'selected' : '' ?>>Ca thường</option>
+                                <option value="TANG_CA" <?= ($shiftFormValues['LoaiCa'] ?? 'THUONG') === 'TANG_CA' ? 'selected' : '' ?>>Ca tăng ca</option>
                             </select>
                         </div>
                         <div class="form-field">
                             <label for="shift-name-new">Tên ca *</label>
-                            <input id="shift-name-new" name="TenCa" maxlength="100" required value="<?= htmlspecialchars((string)$shiftFormValues['TenCa'], EVT_QUOTES | EVT_SUBSTITUTE, 'UTF-8') ?>" aria-invalid="<?= isset($shiftErrors['TenCa']) ? 'true' : 'false' ?>">
-                            <?php if (isset($shiftErrors['TenCa'])): ?><p class="field-error"><?= htmlspecialchars($shiftErrors['TenCa'], EVT_QUOTES | EVT_SUBSTITUTE, 'UTF-8') ?></p><?php endif; ?>
+                            <input id="shift-name-new" name="TenCa" maxlength="100" required value="<?= htmlspecialchars((string)$shiftFormValues['TenCa'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" aria-invalid="<?= isset($shiftErrors['TenCa']) ? 'true' : 'false' ?>">
+                            <?php if (isset($shiftErrors['TenCa'])): ?><p class="field-error"><?= htmlspecialchars($shiftErrors['TenCa'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></p><?php endif; ?>
                         </div>
                         <div class="form-field">
                             <label for="shift-start-new">Giờ bắt đầu *</label>
-                            <input id="shift-start-new" type="time" step="1" name="GioBatDau" required value="<?= htmlspecialchars(substr((string)$shiftFormValues['GioBatDau'], 0, 8), EVT_QUOTES, 'UTF-8') ?>" aria-invalid="<?= isset($shiftErrors['GioBatDau']) ? 'true' : 'false' ?>">
-                            <?php if (isset($shiftErrors['GioBatDau'])): ?><p class="field-error"><?= htmlspecialchars($shiftErrors['GioBatDau'], EVT_QUOTES | EVT_SUBSTITUTE, 'UTF-8') ?></p><?php endif; ?>
+                            <input id="shift-start-new" type="time" step="1" name="GioBatDau" required value="<?= htmlspecialchars(substr((string)$shiftFormValues['GioBatDau'], 0, 8), ENT_QUOTES, 'UTF-8') ?>" aria-invalid="<?= isset($shiftErrors['GioBatDau']) ? 'true' : 'false' ?>">
+                            <?php if (isset($shiftErrors['GioBatDau'])): ?><p class="field-error"><?= htmlspecialchars($shiftErrors['GioBatDau'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></p><?php endif; ?>
                         </div>
                         <div class="form-field">
                             <label for="shift-end-new">Giờ kết thúc *</label>
-                            <input id="shift-end-new" type="time" step="1" name="GioKetThuc" required value="<?= htmlspecialchars(substr((string)$shiftFormValues['GioKetThuc'], 0, 8), EVT_QUOTES, 'UTF-8') ?>" aria-invalid="<?= isset($shiftErrors['GioKetThuc']) ? 'true' : 'false' ?>">
-                            <?php if (isset($shiftErrors['GioKetThuc'])): ?><p class="field-error"><?= htmlspecialchars($shiftErrors['GioKetThuc'], EVT_QUOTES | EVT_SUBSTITUTE, 'UTF-8') ?></p><?php endif; ?>
+                            <input id="shift-end-new" type="time" step="1" name="GioKetThuc" required value="<?= htmlspecialchars(substr((string)$shiftFormValues['GioKetThuc'], 0, 8), ENT_QUOTES, 'UTF-8') ?>" aria-invalid="<?= isset($shiftErrors['GioKetThuc']) ? 'true' : 'false' ?>">
+                            <?php if (isset($shiftErrors['GioKetThuc'])): ?><p class="field-error"><?= htmlspecialchars($shiftErrors['GioKetThuc'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></p><?php endif; ?>
                         </div>
                     </div>
                     <div class="form-actions"><button class="button button--primary" type="submit">Tạo ca làm việc</button></div>
@@ -338,31 +338,31 @@
                         ?>
                         <tr>
                             <td>CA<?= str_pad((string)$shiftId, 3, '0', STR_PAD_LEFT) ?></td>
-                            <td><?= htmlspecialchars((string)$shift['TenCa'], EVT_QUOTES | EVT_SUBSTITUTE, 'UTF-8') ?></td>
-                            <td><?= ($shift['LoaiCa'] ?? 'THUOVG') === 'TAVG_CA' ? 'Tăng ca' : 'Ca thường' ?></td>
-                            <td><?= htmlspecialchars(substr((string)$shift['GioBatDau'], 0, 5), EVT_QUOTES, 'UTF-8') ?></td>
-                            <td><?= htmlspecialchars(substr((string)$shift['GioKetThuc'], 0, 5), EVT_QUOTES, 'UTF-8') ?></td>
-                            <td><?= (int)$shift['TrangThai'] === 1 ? 'Đang sử dụng' : 'Vgừng sử dụng' ?></td>
+                            <td><?= htmlspecialchars((string)$shift['TenCa'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></td>
+                            <td><?= ($shift['LoaiCa'] ?? 'THUONG') === 'TANG_CA' ? 'Tăng ca' : 'Ca thường' ?></td>
+                            <td><?= htmlspecialchars(substr((string)$shift['GioBatDau'], 0, 5), ENT_QUOTES, 'UTF-8') ?></td>
+                            <td><?= htmlspecialchars(substr((string)$shift['GioKetThuc'], 0, 5), ENT_QUOTES, 'UTF-8') ?></td>
+                            <td><?= (int)$shift['TrangThai'] === 1 ? 'Đang sử dụng' : 'Ngừng sử dụng' ?></td>
                             <td><?= (int)$shift['SoPhanCa'] ?> phân ca · <?= (int)$shift['SoChamCong'] ?> lượt chấm công</td>
                             <td class="shift-actions">
                                 <a class="text-action" href="/?action=shifts&amp;tab=shifts&amp;date=<?= rawurlencode($selectedDate) ?>&amp;edit_shift=<?= $shiftId ?>">Sửa</a>
                                 <?php if (!$hasUsage): ?>
                                     <form method="post" action="/?action=delete_shift" class="inline-action-form" onsubmit="return confirm('Bạn có chắc muốn xóa ca này?')">
-                                        <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken, EVT_QUOTES, 'UTF-8') ?>">
+                                        <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
                                         <input type="hidden" name="return_tab" value="shifts">
                                         <input type="hidden" name="MaCa" value="<?= $shiftId ?>">
                                         <button class="button button--secondary button--small button--danger-text" type="submit">Xóa</button>
                                     </form>
                                 <?php elseif ((int)$shift['TrangThai'] === 1): ?>
                                     <form method="post" action="/?action=disable_shift" class="inline-action-form" onsubmit="return confirm('Bạn có chắc muốn ngừng sử dụng ca này?')">
-                                        <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken, EVT_QUOTES, 'UTF-8') ?>">
+                                        <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
                                         <input type="hidden" name="return_tab" value="shifts">
                                         <input type="hidden" name="MaCa" value="<?= $shiftId ?>">
-                                        <button class="button button--secondary button--small" type="submit">Vgừng sử dụng</button>
+                                        <button class="button button--secondary button--small" type="submit">Ngừng sử dụng</button>
                                     </form>
                                 <?php else: ?>
                                     <form method="post" action="/?action=enable_shift" class="inline-action-form">
-                                        <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken, EVT_QUOTES, 'UTF-8') ?>">
+                                        <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
                                         <input type="hidden" name="return_tab" value="shifts">
                                         <input type="hidden" name="MaCa" value="<?= $shiftId ?>">
                                         <button class="button button--secondary button--small" type="submit">Kích hoạt lại</button>
@@ -380,4 +380,3 @@
 </main>
 <?php if ($shiftTab === 'assignments'): ?><script src="/public/js/shift_assignment.js?v=<?= $assetVersion('public/js/shift_assignment.js') ?>" defer></script><?php endif; ?>
 <?php require __DIR__ . '/../layouts/footer.php'; ?>
-

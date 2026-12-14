@@ -4,6 +4,10 @@ declare(strict_types=1);
 require_once __DIR__ . '/../Service/AiClient.php';
 require_once __DIR__ . '/../Model/BO/DeviceIntegrationTestBO.php';
 require_once __DIR__ . '/../Model/BO/HealthBO.php';
+require_once __DIR__ . '/../Model/BO/FaceEmbeddingBO.php';
+require_once __DIR__ . '/../Model/Database/Database.php';
+require_once __DIR__ . '/../Service/CameraFrameClient.php';
+require_once __DIR__ . '/../Service/IoTHealthSessionStore.php';
 
 final class DeviceApiController
 {
@@ -110,50 +114,193 @@ final class DeviceApiController
         $this->jsonResponse(['ok' => true, 'recognized' => false, 'reason' => $reason]);
     }
 
-    /** Receive an authenticated operational ESP32/MAX30102 health reading. */
-    public function receiveHealthReading(): void
+    /** Start a health measurement only after AI1 completes Fine-tuned recognition. */
+    public function iotStart(): void
     {
-        $this->requireDeviceToken();
+        $deviceFingerprint = $this->requireDeviceToken();
+        if (!$this->isJsonContentType()) {
+            $this->jsonResponse(['ok' => false, 'code' => 'JSON_REQUIRED', 'message' => 'Content-Type phải là application/json.'], 415);
+        }
+        try {
+            $payload = json_decode((string)file_get_contents('php://input'), false, 16, JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            $this->jsonResponse(['ok' => false, 'code' => 'INVALID_JSON', 'message' => 'JSON không hợp lệ.'], 400);
+        }
+        if (!$payload instanceof stdClass) {
+            $this->jsonResponse(['ok' => false, 'code' => 'INVALID_PAYLOAD', 'message' => 'Dữ liệu phải là một đối tượng JSON.'], 400);
+        }
+        foreach (['ma_nv', 'MaNV', 'employee_id', 'employeeId'] as $field) {
+            if (property_exists($payload, $field)) {
+                $this->jsonResponse(['ok' => false, 'code' => 'CLIENT_IDENTITY_FORBIDDEN', 'message' => 'Danh tính phải do AI nhận diện từ camera.'], 422);
+            }
+        }
+
+        try {
+            Database::assertFineTunedCloneConnection();
+            $ai = new AiClient();
+            $health = $ai->health();
+            if (($health['success'] ?? false) !== true || empty($health['model_ready'])
+                || ($health['model'] ?? '') !== 'buffalo_l_finetuned'
+                || ($health['model_sha256'] ?? '') !== '38bcf8038914effe0b6172012d5d76dbf183c5c5025edac5ee7656cdec1e1373'
+                || empty($health['threshold_configuration_valid'])
+                || (int)($health['embedding_dimensions'] ?? 0) !== 512) {
+                $this->jsonResponse(['ok' => false, 'code' => 'AI_PROFILE_NOT_READY', 'message' => 'AI Fine-tuned chưa sẵn sàng.'], 503);
+            }
+            if (empty($health['gallery_ready'])) {
+                $gallery = (new FaceEmbeddingBO())->findAllForInternalGallery();
+                if ($gallery === []) {
+                    $this->jsonResponse(['ok' => false, 'code' => 'GALLERY_EMPTY', 'message' => 'Gallery Fine-tuned đang trống.'], 503);
+                }
+                $sync = $ai->syncGallery($gallery);
+                if (($sync['success'] ?? false) !== true
+                    || (int)($sync['embedding_count'] ?? -1) !== count($gallery)
+                    || (int)($sync['invalid_count'] ?? -1) !== 0) {
+                    $this->jsonResponse(['ok' => false, 'code' => 'GALLERY_SYNC_FAILED', 'message' => 'Không thể đồng bộ gallery Fine-tuned.'], 503);
+                }
+            }
+            if ((new CameraFrameClient())->captureSnapshot() === null) {
+                $this->jsonResponse(['ok' => false, 'code' => 'CAMERA_SOURCE_UNAVAILABLE', 'message' => 'Không nhận được frame mới từ camera dùng chung.'], 503);
+            }
+
+            $started = $ai->startRecognitionSession();
+            $aiSessionId = strtolower((string)($started['session_id'] ?? ''));
+            if (($started['success'] ?? false) !== true || !preg_match('/^[a-f0-9]{32}$/D', $aiSessionId)) {
+                $this->jsonResponse(['ok' => false, 'code' => 'AI_RECOGNITION_UNAVAILABLE', 'message' => 'AI1 chưa thể bắt đầu nhận diện.'], 503);
+            }
+            $deadline = microtime(true) + 20.0;
+            do {
+                $recognition = $ai->recognitionSessionStatus($aiSessionId);
+                $state = strtoupper((string)($recognition['state'] ?? ''));
+                if (in_array($state, ['COMPLETED', 'ABORTED', 'FAILED'], true)) break;
+                usleep(250000);
+            } while (microtime(true) < $deadline);
+
+            if (!isset($recognition) || strtoupper((string)($recognition['state'] ?? '')) !== 'COMPLETED'
+                || ($recognition['success'] ?? false) !== true) {
+                $this->jsonResponse(['ok' => false, 'code' => 'AI_RECOGNITION_TIMEOUT', 'message' => 'AI chưa hoàn tất nhận diện trong thời gian cho phép.'], 504);
+            }
+            $result = $recognition['result'] ?? null;
+            if (!is_array($result) || ($result['recognized'] ?? false) !== true) {
+                $this->jsonResponse(['ok' => true, 'matched' => false, 'state' => 'UNKNOWN', 'message' => 'Không nhận diện được nhân viên đã đăng ký.'], 200);
+            }
+            $employeeId = $this->positiveInteger($result['ma_nv'] ?? null);
+            if ($employeeId === null) {
+                $this->jsonResponse(['ok' => false, 'code' => 'AI_IDENTITY_INVALID', 'message' => 'AI trả về danh tính không hợp lệ.'], 503);
+            }
+
+            $sessionId = (new IoTHealthSessionStore())->issue($employeeId, $deviceFingerprint);
+            $this->jsonResponse([
+                'ok' => true,
+                'matched' => true,
+                'state' => 'VERIFIED',
+                'session_id' => $sessionId,
+                'name' => is_string($result['ho_ten'] ?? null) ? $result['ho_ten'] : '',
+                'message' => 'AI đã xác minh danh tính. Có thể gửi số đo cảm biến.',
+            ], 200);
+        } catch (Throwable $exception) {
+            error_log('IoT recognition start failed: ' . get_class($exception));
+            $this->jsonResponse(['ok' => false, 'code' => 'IOT_RECOGNITION_UNAVAILABLE', 'message' => 'Không thể xác minh danh tính qua AI1.'], 503);
+        }
+    }
+
+    /** Accept only readings bound to a server-issued recognition session. */
+    public function iotBiometrics(): void
+    {
+        $deviceFingerprint = $this->requireDeviceToken();
         if (!$this->isJsonContentType()) {
             $this->jsonResponse(['ok' => false, 'code' => 'JSON_REQUIRED', 'message' => 'Content-Type phải là application/json.'], 415);
         }
         try {
             $payload = json_decode((string)file_get_contents('php://input'), true, 16, JSON_THROW_ON_ERROR);
         } catch (JsonException) {
-            $this->jsonResponse(['ok' => false, 'code' => 'INVALID_JSON', 'message' => 'Dữ liệu gửi lên không phải JSON hợp lệ.'], 400);
+            $this->jsonResponse(['ok' => false, 'code' => 'INVALID_JSON', 'message' => 'JSON không hợp lệ.'], 400);
         }
         if (!is_array($payload)) {
             $this->jsonResponse(['ok' => false, 'code' => 'INVALID_PAYLOAD', 'message' => 'Dữ liệu phải là một đối tượng JSON.'], 400);
         }
+        if (isset($payload['ma_nv']) || isset($payload['MaNV']) || isset($payload['employee_id'])) {
+            $this->jsonResponse(['ok' => false, 'code' => 'CLIENT_IDENTITY_FORBIDDEN', 'message' => 'Không nhận mã nhân viên từ thiết bị.'], 422);
+        }
 
-        $employeeId = $this->positiveInteger($payload['ma_nv'] ?? $payload['MaNV'] ?? null);
-        $heartRate = $this->positiveInteger($payload['nhip_tim'] ?? $payload['NhipTim'] ?? null);
-        $spo2 = $this->decimalNumber($payload['spo2'] ?? $payload['SpO2'] ?? null);
-        if ($employeeId === null || $heartRate === null || $spo2 === null) {
-            $this->jsonResponse(['ok' => false, 'code' => 'INVALID_SENSOR_FIELDS', 'message' => 'Cần mã nhân viên, nhịp tim nguyên và SpO₂ dạng số.'], 422);
+        $sessionId = is_string($payload['session_id'] ?? null) ? strtolower(trim($payload['session_id'])) : '';
+        $heartRate = $this->positiveInteger($payload['bpm'] ?? $payload['nhip_tim'] ?? null);
+        $spo2 = $this->decimalNumber($payload['spo2'] ?? null);
+        if (!preg_match('/^[a-f0-9]{32}$/D', $sessionId) || $heartRate === null || $spo2 === null) {
+            $this->jsonResponse(['ok' => false, 'code' => 'INVALID_SENSOR_FIELDS', 'message' => 'Cần session_id, nhịp tim và SpO₂ đo được.'], 422);
+        }
+        if ($heartRate < 20 || $heartRate > 250 || $spo2 < 70.0 || $spo2 > 100.0) {
+            $this->jsonResponse(['ok' => false, 'code' => 'SENSOR_VALUE_OUT_OF_RANGE', 'message' => 'Số đo nằm ngoài khoảng hợp lệ.'], 422);
         }
 
         try {
             Database::assertFineTunedCloneConnection();
-            $readingId = (new HealthBO())->recordDeviceReading($employeeId, $heartRate, $spo2);
+            $saved = (new IoTHealthSessionStore())->recordOnce(
+                $sessionId,
+                $deviceFingerprint,
+                static fn(int $employeeId): int => (new HealthBO())->recordDeviceReading($employeeId, $heartRate, $spo2)
+            );
         } catch (DomainException $exception) {
-            $this->jsonResponse(['ok' => false, 'code' => 'EMPLOYEE_NOT_ACTIVE', 'message' => 'Không tìm thấy nhân viên đang làm việc.'], 404);
+            $this->jsonResponse(['ok' => false, 'code' => 'IOT_SESSION_INVALID', 'message' => $exception->getMessage()], 403);
         } catch (InvalidArgumentException $exception) {
             $this->jsonResponse(['ok' => false, 'code' => 'SENSOR_VALUE_OUT_OF_RANGE', 'message' => $exception->getMessage()], 422);
         } catch (Throwable $exception) {
-            error_log('Operational device health ingestion failed: ' . $exception->getMessage());
+            error_log('IoT health persistence failed: ' . get_class($exception));
             $this->jsonResponse(['ok' => false, 'code' => 'HEALTH_STORAGE_UNAVAILABLE', 'message' => 'Không lưu được dữ liệu sức khỏe.'], 503);
         }
 
         $this->jsonResponse([
             'ok' => true,
-            'code' => 'HEALTH_READING_SAVED',
-            'ma_sk' => $readingId,
-            'ma_nv' => $employeeId,
-            'nhip_tim' => $heartRate,
+            'code' => $saved['duplicate'] ? 'HEALTH_READING_ALREADY_SAVED' : 'HEALTH_READING_SAVED',
+            'ma_sk' => $saved['reading_id'],
+            'bpm' => $heartRate,
             'spo2' => $spo2,
+            'action' => 'HEALTH_SAVED',
+            'message' => $saved['duplicate'] ? 'Số đo này đã lưu.' : 'Đã lưu số đo sức khỏe.',
             'persisted' => true,
-        ], 201);
+            'duplicate' => $saved['duplicate'],
+        ], $saved['duplicate'] ? 200 : 201);
+    }
+
+    public function iotAbort(): void
+    {
+        $deviceFingerprint = $this->requireDeviceToken();
+        if (!$this->isJsonContentType()) {
+            $this->jsonResponse(['ok' => false, 'code' => 'JSON_REQUIRED', 'message' => 'Content-Type phải là application/json.'], 415);
+        }
+        try {
+            $payload = json_decode((string)file_get_contents('php://input'), true, 16, JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            $this->jsonResponse(['ok' => false, 'code' => 'INVALID_JSON', 'message' => 'JSON không hợp lệ.'], 400);
+        }
+        $sessionId = is_array($payload) && is_string($payload['session_id'] ?? null)
+            ? strtolower(trim($payload['session_id'])) : '';
+        if (!preg_match('/^[a-f0-9]{32}$/D', $sessionId)) {
+            $this->jsonResponse(['ok' => false, 'code' => 'INVALID_SESSION', 'message' => 'Phiên đo không hợp lệ.'], 422);
+        }
+        try {
+            $result = (new IoTHealthSessionStore())->abort($sessionId, $deviceFingerprint);
+        } catch (Throwable $exception) {
+            error_log('IoT session abort failed: ' . get_class($exception));
+            $this->jsonResponse(['ok' => false, 'code' => 'IOT_SESSION_UNAVAILABLE', 'message' => 'Không hủy được phiên đo.'], 503);
+        }
+        if ($result['state'] === 'FORBIDDEN') {
+            $this->jsonResponse(['ok' => false, 'code' => 'IOT_SESSION_FORBIDDEN', 'message' => 'Phiên đo không thuộc thiết bị này.'], 403);
+        }
+        if ($result['state'] === 'NOT_FOUND') {
+            $this->jsonResponse(['ok' => false, 'code' => 'IOT_SESSION_NOT_FOUND', 'message' => 'Không tìm thấy phiên đo.'], 404);
+        }
+        if ($result['state'] === 'ALREADY_SAVED') {
+            $this->jsonResponse(['ok' => true, 'code' => 'IOT_SESSION_ALREADY_SAVED', 'persisted' => true, 'ma_sk' => $result['reading_id']], 200);
+        }
+        $this->jsonResponse(['ok' => true, 'code' => 'IOT_SESSION_ABORTED', 'aborted' => true], 200);
+    }
+
+    /** Legacy direct MaNV writes are disabled; use AI-bound /api/iot sessions. */
+    public function receiveHealthReading(): void
+    {
+        $this->requireDeviceToken();
+        $this->jsonResponse(['ok'=>false,'code'=>'RECOGNITION_SESSION_REQUIRED',
+            'message'=>'API này không nhận MaNV trực tiếp. Dùng /api/iot/start và session_id.'],410);
     }
 
     /** Store one synthetic ESP8266/MAX30102 test reading only in the isolated integration-test table. */
@@ -303,8 +450,9 @@ final class DeviceApiController
     }
 
     /** Require a provisioned per-installation device secret for all private device APIs. */
-    private function requireDeviceToken(): void
+    private function requireDeviceToken(): string
     {
+        $this->requireLocalDeviceNetwork();
         $expected = trim((string)(getenv('DEVICE_API_TOKEN') ?: ''));
         if (strlen($expected) < 32) {
             $this->jsonResponse(['ok' => false, 'code' => 'DEVICE_API_NOT_CONFIGURED', 'message' => 'API thiết bị chưa được cấp thông tin xác thực.'], 503);
@@ -317,6 +465,35 @@ final class DeviceApiController
         if ($provided === '' || !hash_equals($expected, $provided)) {
             $this->jsonResponse(['ok' => false, 'code' => 'DEVICE_AUTH_REQUIRED', 'message' => 'Thiết bị chưa được xác thực.'], 401);
         }
+        return hash('sha256', $provided);
+    }
+
+    /** Hardware APIs are local-only; reject requests proxied through Cloudflare. */
+    private function requireLocalDeviceNetwork(): void
+    {
+        if (!empty($_SERVER['HTTP_CF_RAY']) || !empty($_SERVER['HTTP_CF_CONNECTING_IP'])
+            || !empty($_SERVER['HTTP_CF_VISITOR']) || !empty($_SERVER['HTTP_CF_WORKER'])) {
+            $this->jsonResponse(['ok'=>false,'code'=>'DEVICE_API_LOCAL_ONLY','message'=>'API thiết bị chỉ dùng trong mạng nội bộ.'],403);
+        }
+        if (!$this->isPrivateOrLoopbackAddress(trim((string)($_SERVER['REMOTE_ADDR'] ?? '')))) {
+            $this->jsonResponse(['ok'=>false,'code'=>'DEVICE_API_LOCAL_ONLY','message'=>'API thiết bị chỉ dùng trong mạng nội bộ.'],403);
+        }
+    }
+
+    private function isPrivateOrLoopbackAddress(string $address): bool
+    {
+        $packed=@inet_pton($address);
+        if (!is_string($packed)) return false;
+        if (strlen($packed)===4) {
+            $o=array_values(unpack('C4',$packed)); [$a,$b]=$o;
+            return $a===10 || ($a===172 && $b>=16 && $b<=31) || ($a===192 && $b===168) || $a===127 || ($a===169 && $b===254);
+        }
+        if (strlen($packed)===16) {
+            if ($packed===str_repeat("\0",15)."\x01") return true;
+            $a=ord($packed[0]); $b=ord($packed[1]);
+            return ($a & 0xfe)===0xfc || ($a===0xfe && ($b & 0xc0)===0x80);
+        }
+        return false;
     }
 
     private function isJpegContentType(): bool
@@ -397,5 +574,3 @@ final class DeviceApiController
         exit;
     }
 }
-
-

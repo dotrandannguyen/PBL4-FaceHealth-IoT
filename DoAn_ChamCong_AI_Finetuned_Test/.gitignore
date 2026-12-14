@@ -1,24 +1,47 @@
+# Local credentials and runtime state
+.env
+.env.*
+!.env.example
+*.secret
+*.log
+/runtime/
+/backups/
+/benchmark_ai1/
+/storage/
+**/uploads/
+**/gallery/
+**/face_images/
+**/face_embeddings/
+**/evidence/
+**/captures/
+**/snapshots/
+
+# Python and editor artifacts
+.venv/
+venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
 .coverage
 htmlcov/
-.venv/
-venv/
-.env
-.env.*
-!.env.example
 .vscode/
 .idea/
-*.log
+
+# Firmware build output
+.pio/
+build/
+dist/
+*.bin
+*.elf
+*.o
+*.a
+*.map
+
+# Training checkpoints and local databases
+*.pt
+*.pth
+*.db
+*.sqlite
+*.sqlite3
 *.mdf
 *.ldf
-database_before_cleanup.sql
-/database_backups/
-.DS_Store
-Thumbs.db
-
-# Local Fine-tuned clone runtime and private model artifacts
-/runtime/
-/models/**/*.onnx
-*.secret

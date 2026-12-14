@@ -70,6 +70,9 @@ $cloneWriteApiPaths = [
     '/api/device/face-test',
     '/api/device/health-test',
     '/api/device/sensor',
+    '/api/iot/start',
+    '/api/iot/biometrics',
+    '/api/iot/abort',
 ];
 if (!$appDbWritesEnabled && $method === 'POST' && in_array($requestPath, $cloneWriteApiPaths, true)) {
     header('Content-Type: application/json; charset=utf-8');
@@ -153,6 +156,19 @@ if ($requestPath === $applicationBasePath . '/api/device/sensor') {
         exit('Method Not Allowed');
     }
     (new DeviceApiController())->receiveHealthReading();
+}
+
+if ($requestPath === $applicationBasePath . '/api/iot/start') {
+    if ($method !== 'POST') { header('Allow: POST'); http_response_code(405); exit('Method Not Allowed'); }
+    (new DeviceApiController())->iotStart();
+}
+if ($requestPath === $applicationBasePath . '/api/iot/biometrics') {
+    if ($method !== 'POST') { header('Allow: POST'); http_response_code(405); exit('Method Not Allowed'); }
+    (new DeviceApiController())->iotBiometrics();
+}
+if ($requestPath === $applicationBasePath . '/api/iot/abort') {
+    if ($method !== 'POST') { header('Allow: POST'); http_response_code(405); exit('Method Not Allowed'); }
+    (new DeviceApiController())->iotAbort();
 }
 
 if ($requestPath === $applicationBasePath . '/api/device/health-test') {

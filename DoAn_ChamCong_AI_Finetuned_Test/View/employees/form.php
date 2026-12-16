@@ -129,7 +129,7 @@ $h = static fn(mixed $value): string => htmlspecialchars((string)($value ?? ''),
                 </div>
             </div>
             <?php if ($faceSamples === []): ?>
-                <p class="empty-state face-empty-state">Chưa có dữ liệu khuôn mặt.</p>
+                <p class="empty-state face-empty-state">Chưa đăng ký khuôn mặt. Đăng ký để nhân viên có thể chấm công bằng nhận diện.</p>
             <?php else: ?>
                 <div class="face-sample-grid">
                         <?php foreach ($faceSamples as $sampleIndex => $sample): ?>

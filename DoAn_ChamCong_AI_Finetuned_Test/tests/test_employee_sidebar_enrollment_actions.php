@@ -30,7 +30,8 @@ if (substr_count($nav, 'class="sidebar-link') !== 6) $failures[] = 'Sidebar must
 foreach (['Tổng quan', 'Chấm công', 'Nhân viên', 'Ca làm việc', 'Phân ca', 'Sức khỏe'] as $label) {
     if (!str_contains($nav, $label)) $failures[] = "Sidebar link missing: {$label}";
 }
-if (str_contains($html, 'topbar-breadcrumb') || str_contains($html, 'topbar-page-title')) $failures[] = 'Redundant header breadcrumb/title must not render';
+if (str_contains($html, 'topbar-breadcrumb')) $failures[] = 'Redundant header breadcrumb must not render';
+if (substr_count($html, 'class="topbar-page-title"') !== 1) $failures[] = 'Page title must render exactly once in the top bar';
 if (substr_count($html, 'Quản trị viên') !== 1) $failures[] = 'Admin label must render exactly once';
 if (str_contains($nav, 'Enrollment') || str_contains($nav, 'Thiết bị') || str_contains($nav, 'action=devices')) {
     $failures[] = 'Removed Enrollment/Devices link still appears in sidebar';

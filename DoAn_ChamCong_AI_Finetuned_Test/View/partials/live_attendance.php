@@ -27,7 +27,7 @@
         <section class="live-monitor-panel" aria-label="Lượt chấm công gần đây">
             <div class="live-monitor-panel-heading">
                 <h2>Lượt chấm công gần nhất</h2>
-                <span>Cập nhật định kỳ</span>
+                <span>Cập nhật tự động</span>
             </div>
             <div class="table-scroll">
                 <table class="employee-table data-table live-monitor-table">
@@ -48,11 +48,11 @@
                         <?php foreach ($recentPunches as $row): ?>
                             <?php $isOut = ($row['PunchType'] ?? 'IN') === 'OUT'; ?>
                             <tr>
-                                <td>NV<?= str_pad((string)(int)$row['MaNV'], 3, '0', STR_PAD_LEFT) ?></td>
-                                <td><?= htmlspecialchars((string)$row['HoTen'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></td>
-                                <td><span class="live-punch-tag <?= $isOut ? 'live-punch-tag--out' : 'live-punch-tag--in' ?>"><?= $isOut ? 'Check-out' : 'Check-in' ?></span></td>
-                                <td><?= htmlspecialchars((string)($row['TenCa'] ?? '—'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></td>
-                                <td><?= htmlspecialchars((string)($row['EventTime'] ?? '—'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></td>
+                        <td data-label="Mã nhân viên">NV<?= str_pad((string)(int)$row['MaNV'], 3, '0', STR_PAD_LEFT) ?></td>
+                        <td data-label="Họ tên"><?= htmlspecialchars((string)$row['HoTen'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></td>
+                        <td data-label="Lượt"><span class="live-punch-tag <?= $isOut ? 'live-punch-tag--out' : 'live-punch-tag--in' ?>"><?= $isOut ? 'Ra' : 'Vào' ?></span></td>
+                        <td data-label="Ca làm việc"><?= htmlspecialchars((string)($row['TenCa'] ?? '—'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></td>
+                        <td data-label="Thời gian"><?= htmlspecialchars((string)($row['EventTime'] ?? '—'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></td>
                             </tr>
                         <?php endforeach; ?>
                     <?php endif; ?>

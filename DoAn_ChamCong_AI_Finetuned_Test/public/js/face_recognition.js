@@ -94,7 +94,7 @@
         result.hidden = false;
         if (payload.recognized) {
             setStatus('✓ NHẬN DIỆN THÀNH CÔNG', 'match');
-            result.textContent = `Mã nhân viên: ${payload.ma_nv} · ${payload.ho_ten || ''} · ${Number(payload.latency_ms).toFixed(0)} ms`;
+            result.textContent = `Mã nhân viên: ${payload.ma_nv} · ${payload.ho_ten || ''}`;
         } else if (payload.reason === 'UNKNOWN') {
             setStatus('KHÔNG NHẬN DIỆN ĐƯỢC', 'unknown');
             result.textContent = 'Không tìm thấy nhân viên phù hợp. Vui lòng thử lại.';

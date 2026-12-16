@@ -15,25 +15,15 @@ $pageUrl = static fn(int $targetPage): string => '/?' . http_build_query($pagina
 <?php endif; ?>
 <main class="page-container">
     <section class="workspace attendance-workspace" aria-label="Tra cứu chấm công">
-        <?php if ($activeTab === 'scan_history'): ?>
-            <div class="attendance-page-heading">
-                <div>
-                    <p class="eyebrow visually-hidden">CHẤM CÔNG · KIỂM TRA SỰ CỐ</p>
-                    <h1 class="visually-hidden" id="attendance-page-title">Lịch sử quét thất bại</h1>
-                    <p>Các lượt quét không tạo hoặc cập nhật chấm công.</p>
-                </div>
-                <a class="button button--secondary button--small" href="/?action=attendance">Về chấm công</a>
-            </div>
+        <?php $scanTab = $activeTab === 'scan_history'; ?>
+        <h1 class="visually-hidden" id="attendance-page-title"><?= $scanTab ? 'Lịch sử quét thất bại' : 'Bảng chấm công' ?></h1>
+        <nav class="attendance-view-tabs" aria-label="Mục chấm công">
+            <a href="/?action=attendance" <?= !$scanTab ? 'aria-current="page"' : '' ?>>Bảng chấm công</a>
+            <a href="/?action=attendance&amp;tab=scan_history" <?= $scanTab ? 'aria-current="page"' : '' ?>>Quét thất bại</a>
+        </nav>
+        <?php if ($scanTab): ?>
             <?php require __DIR__ . '/../partials/scan_history.php'; ?>
         <?php else: ?>
-            <div class="attendance-page-heading">
-                <div>
-                    <p class="eyebrow visually-hidden">QUẢN TRỊ · LỊCH SỬ</p>
-                    <h1 class="visually-hidden" id="attendance-page-title">Chấm công</h1>
-                    <p>Lọc lịch sử vào/ra, trạng thái và ảnh bằng chứng.</p>
-                </div>
-                <a class="button button--secondary button--small" href="/?action=attendance&amp;tab=scan_history">Quét thất bại</a>
-            </div>
         <form class="workspace-filters attendance-workspace-filters" method="get" action="/">
             <input type="hidden" name="action" value="attendance">
             <div class="filter-grid attendance-filter-grid">
@@ -88,7 +78,7 @@ $pageUrl = static fn(int $targetPage): string => '/?' . http_build_query($pagina
             <?php if (isset($errors['date_range'])): ?><p class="field-error" role="alert"><?= htmlspecialchars($errors['date_range'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></p><?php endif; ?>
             <div class="workspace-filter-actions">
                 <button class="button button--primary button--small" type="submit">Lọc</button>
-                <a class="text-action" href="/?action=attendance">Hôm nay</a>
+                <a class="button button--secondary button--small" href="/?action=attendance">Xóa lọc</a>
             </div>
         </form>
 
@@ -101,13 +91,16 @@ $pageUrl = static fn(int $targetPage): string => '/?' . http_build_query($pagina
         </div>
     <?php endif; ?>
 
+    <?php if (is_array($manualNotice ?? null)): ?>
+        <div class="notice <?= $manualNotice['ok'] ? 'notice--success' : 'notice--error' ?>" role="<?= $manualNotice['ok'] ? 'status' : 'alert' ?>"><?= htmlspecialchars((string)$manualNotice['text'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></div>
+    <?php endif; ?>
     <?php if ($error !== null): ?>
         <div class="notice notice--error" role="alert"><?= htmlspecialchars($error, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></div>
     <?php endif; ?>
 
     <div class="workspace-table">
         <?php if ($errors === [] && $error === null && $attendanceRows === []): ?>
-            <div class="empty-state">Không có dữ liệu chấm công phù hợp.</div>
+            <div class="empty-state attendance-empty"><strong>Không tìm thấy lượt chấm công</strong><span>Thử đổi khoảng ngày hoặc xóa bộ lọc để xem kết quả khác.</span></div>
         <?php elseif ($attendanceRows !== []): ?>
             <div class="table-scroll">
                 <table class="employee-table data-table attendance-table">
@@ -116,9 +109,11 @@ $pageUrl = static fn(int $targetPage): string => '/?' . http_build_query($pagina
                         <th>Ngày</th><th>Mã NV</th><th>Họ tên</th><th>Ca</th>
                         <th>Giờ vào</th><th>Ảnh vào</th><th>Giờ ra</th><th>Ảnh ra</th>
                         <th>Trạng thái vào</th><th>Trạng thái ra</th><?php if ($workSessionLedgerActive): ?><th>Giờ thường / tăng ca</th><?php endif; ?>
+                        <?php if (!empty($manualEnabled)): ?><th>Thao tác</th><?php endif; ?>
                     </tr></thead>
                     <tbody>
-                    <?php foreach ($attendanceRows as $row): ?>
+                    <?php $manualRowKey = 0; ?>
+                    <?php foreach ($attendanceRows as $row): $manualRowKey++; ?>
                         <?php
                         $id = (int)$row['MaNV'];
                         $employeeCode = 'NV' . str_pad((string)$id, 3, '0', STR_PAD_LEFT);
@@ -131,15 +126,15 @@ $pageUrl = static fn(int $targetPage): string => '/?' . http_build_query($pagina
                         $duration = static fn(int $seconds): string => intdiv(max(0, $seconds), 3600) . 'g ' . str_pad((string)intdiv(max(0, $seconds) % 3600, 60), 2, '0', STR_PAD_LEFT) . 'p';
                         ?>
                         <tr>
-                            <td><?= htmlspecialchars((string)($row['Ngay'] ?? $fromDate), ENT_QUOTES, 'UTF-8') ?></td>
-                            <td><span class="employee-code"><?= $h($employeeCode) ?></span></td>
-                            <td><?= $h($employeeName) ?></td>
-                            <td>
+                            <td data-label="Ngày"><?= htmlspecialchars((string)($row['Ngay'] ?? $fromDate), ENT_QUOTES, 'UTF-8') ?></td>
+                            <td data-label="Mã nhân viên"><span class="employee-code"><?= $h($employeeCode) ?></span></td>
+                            <td data-label="Họ tên"><?= $h($employeeName) ?></td>
+                            <td data-label="Ca làm việc">
                                 <?= htmlspecialchars((string)($row['TenCa'] ?? '--') ?: '--', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>
                                 <?php if (!empty($row['Timeline'])): ?><div class="work-session-timeline"><?php foreach ($row['Timeline'] as $item): ?><span class="<?= ($item['type'] ?? '') === 'TANG_CA' ? 'is-overtime' : ((($item['type'] ?? '') === 'BREAK') ? 'is-break' : '') ?>"><?= $h($item['name'] ?: (($item['type'] ?? '') === 'TANG_CA' ? 'Tăng ca' : 'Ca thường')) ?> · <?= $h($item['start']->format('H:i')) ?>–<?= $h($item['end']->format('H:i')) ?></span><?php endforeach; ?></div><?php endif; ?>
                             </td>
-                            <td><?= $row['GioVao'] ? htmlspecialchars((new DateTimeImmutable((string)$row['GioVao']))->format('H:i:s'), ENT_QUOTES, 'UTF-8') : '--' ?></td>
-                            <td class="evidence-cell">
+                            <td data-label="Giờ vào"><?= $row['GioVao'] ? htmlspecialchars((new DateTimeImmutable((string)$row['GioVao']))->format('H:i:s'), ENT_QUOTES, 'UTF-8') : '--' ?><?php $manualAuditEntry = $manualAudit[(int)($row['MaPhien'] ?? 0)]['in'] ?? null; require __DIR__ . '/../partials/manual_attendance_badge.php'; ?></td>
+                            <td class="evidence-cell" data-label="Ảnh vào">
                                 <?php
                                 $evidenceAction = '/?action=attendance_image_in';
                                 $evidenceKind = 'Ảnh vào';
@@ -151,8 +146,8 @@ $pageUrl = static fn(int $targetPage): string => '/?' . http_build_query($pagina
                                 }
                                 ?>
                             </td>
-                            <td><?= $row['GioRa'] ? htmlspecialchars((new DateTimeImmutable((string)$row['GioRa']))->format('H:i:s'), ENT_QUOTES, 'UTF-8') : '--' ?></td>
-                            <td class="evidence-cell">
+                            <td data-label="Giờ ra"><?= $row['GioRa'] ? htmlspecialchars((new DateTimeImmutable((string)$row['GioRa']))->format('H:i:s'), ENT_QUOTES, 'UTF-8') : '--' ?><?php $manualAuditEntry = $manualAudit[(int)($row['MaPhien'] ?? 0)]['out'] ?? null; require __DIR__ . '/../partials/manual_attendance_badge.php'; ?></td>
+                            <td class="evidence-cell" data-label="Ảnh ra">
                                 <?php
                                 $evidenceAction = '/?action=attendance_image_out';
                                 $evidenceKind = 'Ảnh ra';
@@ -164,9 +159,10 @@ $pageUrl = static fn(int $targetPage): string => '/?' . http_build_query($pagina
                                 }
                                 ?>
                             </td>
-                            <td><?= htmlspecialchars((string)$row['TrangThaiVao'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></td>
-                            <td><?= htmlspecialchars((string)$row['TrangThaiRa'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></td>
-                            <?php if ($workSessionLedgerActive): ?><td class="work-session-duration">Thường <?= $duration((int)($row['RegularSeconds'] ?? 0)) ?><br>Tăng ca <?= $duration((int)($row['OvertimeSeconds'] ?? 0)) ?></td><?php endif; ?>
+                            <td data-label="Trạng thái vào"><?= htmlspecialchars((string)$row['TrangThaiVao'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></td>
+                            <td data-label="Trạng thái ra"><?= htmlspecialchars((string)$row['TrangThaiRa'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></td>
+                            <?php if ($workSessionLedgerActive): ?><td class="work-session-duration" data-label="Giờ làm thường / tăng ca">Thường <?= $duration((int)($row['RegularSeconds'] ?? 0)) ?><br>Tăng ca <?= $duration((int)($row['OvertimeSeconds'] ?? 0)) ?></td><?php endif; ?>
+                            <?php if (!empty($manualEnabled)): ?><td data-label="Thao tác"><?php require __DIR__ . '/../partials/manual_attendance.php'; ?></td><?php endif; ?>
                         </tr>
                     <?php endforeach; ?>
                     </tbody>

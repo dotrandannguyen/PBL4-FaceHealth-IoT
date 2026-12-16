@@ -203,6 +203,7 @@ require_once __DIR__ . '/Controller/EmployeeController.php';
 require_once __DIR__ . '/Controller/DashboardController.php';
 require_once __DIR__ . '/Controller/ShiftController.php';
 require_once __DIR__ . '/Controller/AttendanceController.php';
+require_once __DIR__ . '/Controller/MonthlyAttendanceController.php';
 require_once __DIR__ . '/Controller/AiController.php';
 require_once __DIR__ . '/Controller/MonitoringController.php';
 require_once __DIR__ . '/Controller/MyController.php';
@@ -225,7 +226,7 @@ $action = $_GET['action'] ?? 'index';
 $cloneWriteActions = [
     'store', 'update', 'delete_employee', 'soft_delete_employee', 'restore_employee',
     'assign_shift', 'bulk_assign_shift', 'copy_week_shifts', 'unassign_shift',
-    'create_shift', 'update_shift', 'delete_shift', 'disable_shift', 'enable_shift', 'save_work_session_merge_gap',
+    'create_shift', 'update_shift', 'delete_shift', 'disable_shift', 'enable_shift',
     'face_enrollment_complete', 'face_registration_delete',
 ];
 // The legacy bulk_assign_shift URL is also used as a page link. GET only
@@ -456,11 +457,6 @@ if ($action === 'unassign_shift' && $method === 'POST') {
     return;
 }
 
-if ($action === 'save_work_session_merge_gap' && $method === 'POST') {
-    $shiftController->saveWorkSessionMergeGap();
-    return;
-}
-
 if ($action === 'create_shift' && $method === 'POST') {
     $shiftController->createShift();
     return;
@@ -483,6 +479,17 @@ if ($action === 'disable_shift' && $method === 'POST') {
 
 if ($action === 'enable_shift' && $method === 'POST') {
     $shiftController->enableShift();
+    return;
+}
+
+if ($action === 'monthly_attendance' && $method === 'GET') {
+    (new MonthlyAttendanceController())->index();
+    return;
+}
+
+if ($action === 'attendance_manual' && $method === 'POST') {
+    require_once __DIR__ . '/Controller/ManualAttendanceController.php';
+    (new ManualAttendanceController())->store();
     return;
 }
 
@@ -542,11 +549,11 @@ if ($action === 'attendance_image_out' && $method === 'GET') {
     return;
 }
 
-if (in_array($action, ['index', 'dashboard', 'create', 'store', 'edit', 'update', 'delete_employee', 'soft_delete_employee', 'restore_employee', 'login', 'logout', 'shifts', 'assign_shift', 'bulk_assign_shift', 'copy_week_shifts', 'unassign_shift', 'create_shift', 'update_shift', 'delete_shift', 'disable_shift', 'enable_shift', 'save_work_session_merge_gap', 'attendance', 'live_attendance_feed', 'devices', 'scan_history_image', 'health', 'monitoring', 'attendance_image_in', 'attendance_image_out', 'my', 'my_attendance_image_in', 'my_attendance_image_out', 'internal_face_gallery', 'face_image', 'face_camera_frame', 'face_enrollment_preview', 'face_recognition_start', 'face_recognition_status', 'man-hinh-cham-cong', 'kiosk_record_attendance', 'kiosk_attendance_cancel', 'kiosk_recognition_start', 'kiosk_recognition_status', 'kiosk_camera_frame', 'kiosk_enrollment_status', ...array_keys($faceEnrollmentActions)], true)) {
+if (in_array($action, ['index', 'dashboard', 'create', 'store', 'edit', 'update', 'delete_employee', 'soft_delete_employee', 'restore_employee', 'login', 'logout', 'shifts', 'assign_shift', 'bulk_assign_shift', 'copy_week_shifts', 'unassign_shift', 'create_shift', 'update_shift', 'delete_shift', 'disable_shift', 'enable_shift', 'attendance', 'attendance_manual', 'monthly_attendance', 'live_attendance_feed', 'devices', 'scan_history_image', 'health', 'monitoring', 'attendance_image_in', 'attendance_image_out', 'my', 'my_attendance_image_in', 'my_attendance_image_out', 'internal_face_gallery', 'face_image', 'face_camera_frame', 'face_enrollment_preview', 'face_recognition_start', 'face_recognition_status', 'man-hinh-cham-cong', 'kiosk_record_attendance', 'kiosk_attendance_cancel', 'kiosk_recognition_start', 'kiosk_recognition_status', 'kiosk_camera_frame', 'kiosk_enrollment_status', ...array_keys($faceEnrollmentActions)], true)) {
     $allowedMethods = match ($action) {
         'login' => 'GET, POST',
-        'store', 'update', 'delete_employee', 'logout', 'soft_delete_employee', 'restore_employee', 'assign_shift', 'bulk_assign_shift', 'copy_week_shifts', 'unassign_shift', 'create_shift', 'update_shift', 'delete_shift', 'disable_shift', 'enable_shift', 'save_work_session_merge_gap', 'kiosk_record_attendance', 'kiosk_attendance_cancel', 'kiosk_recognition_start' => 'POST',
-        'internal_face_gallery', 'face_image', 'face_camera_frame', 'face_enrollment_preview', 'face_recognition_status', 'kiosk_recognition_status', 'kiosk_camera_frame', 'attendance_image_in', 'attendance_image_out', 'scan_history_image', 'my', 'my_attendance_image_in', 'my_attendance_image_out', 'health', 'monitoring', 'live_attendance_feed', 'devices', 'man-hinh-cham-cong', 'kiosk_enrollment_status' => 'GET',
+        'store', 'update', 'delete_employee', 'logout', 'soft_delete_employee', 'restore_employee', 'assign_shift', 'bulk_assign_shift', 'copy_week_shifts', 'unassign_shift', 'create_shift', 'update_shift', 'delete_shift', 'disable_shift', 'enable_shift', 'kiosk_record_attendance', 'kiosk_attendance_cancel', 'kiosk_recognition_start', 'attendance_manual' => 'POST',
+        'internal_face_gallery', 'face_image', 'face_camera_frame', 'face_enrollment_preview', 'face_recognition_status', 'kiosk_recognition_status', 'kiosk_camera_frame', 'attendance_image_in', 'attendance_image_out', 'scan_history_image', 'my', 'my_attendance_image_in', 'my_attendance_image_out', 'health', 'monitoring', 'monthly_attendance', 'live_attendance_feed', 'devices', 'man-hinh-cham-cong', 'kiosk_enrollment_status' => 'GET',
         'face_recognition_start' => 'POST',
         default => isset($faceEnrollmentActions[$action]) ? 'POST' : 'GET',
     };

@@ -16,10 +16,10 @@ declare(strict_types=1);
  */
 final class FaceDuplicateChecker
 {
-    private const MIN_CALIBRATION_IDENTITIES = 10;    // User-confirmed same-person cross-account check returned cosine 0.6891.
-    // Scores are shown to four decimals, so 0.68905 is the lower rounding bound.
-    // This is a provisional hard stop only; it is never an acceptance threshold.
-    private const FINE_TUNED_OBSERVED_DUPLICATE_HARD_BLOCK_SCORE = 0.68905;
+    private const MIN_CALIBRATION_IDENTITIES = 10;
+    // DigiFace MAX 5x5 candidate locked on 2026-12-15 before independent Test.
+    // Experimental hard stop only: scores below it are not automatically cleared.
+    private const FINE_TUNED_TRIAL_DUPLICATE_HARD_BLOCK_SCORE = 0.5297914417241079;
     private const MIN_GENUINE_PAIRS = 30;
     private const MIN_IMPOSTOR_PAIRS = 100;
 
@@ -201,17 +201,17 @@ final class FaceDuplicateChecker
             }
             if ($this->modelName === 'buffalo_l_finetuned'
                 && $this->aggregation === 'max_5x5_cosine'
-                && $best['similarity'] >= self::FINE_TUNED_OBSERVED_DUPLICATE_HARD_BLOCK_SCORE) {
+                && $best['similarity'] >= self::FINE_TUNED_TRIAL_DUPLICATE_HARD_BLOCK_SCORE) {
                 return [
                     'status' => 'SUSPECTED_DUPLICATE',
-                    'code' => 'OBSERVED_DUPLICATE_HARD_BLOCK',
-                    'reason' => 'KNOWN_DUPLICATE_SCORE_FLOOR',
-                    'message' => 'Điểm trùng đạt mốc của một trường hợp cùng người đã xác nhận; không cho phép lưu sang mã nhân viên khác.',
+                    'code' => 'EXPERIMENTAL_DUPLICATE_HARD_BLOCK',
+                    'reason' => 'DIGIFACE_TRIAL_THRESHOLD',
+                    'message' => 'Điểm tương đồng đạt ngưỡng chặn trùng thử nghiệm; không thể lưu sang mã nhân viên khác.',
                     'candidate_id' => $best['candidate_id'],
                     'candidate_name' => $best['candidate_name'],
                     'similarity' => (float)$best['similarity'],
-                    'threshold' => self::FINE_TUNED_OBSERVED_DUPLICATE_HARD_BLOCK_SCORE,
-                    'threshold_source' => 'observed_same_person_case_cosine_0.6891_lower_rounding_bound',
+                    'threshold' => self::FINE_TUNED_TRIAL_DUPLICATE_HARD_BLOCK_SCORE,
+                    'threshold_source' => 'digiface_max_5x5_validation_20261215',
                     'threshold_calibrated' => false,
                     'manual_review_available' => false,
                     'model' => $this->modelName,

@@ -22,9 +22,7 @@ test('employee form hides role and reveals password confirmation only for a new 
 
 test('employee list keeps user tasks without exposing account names or face sample counts', () => {
     const view = read('View/employees/index.php');
-    assert.match(view, /<th scope="col">Mã nhân viên<\/th>/);
-    assert.match(view, /<th scope="col">Họ tên<\/th>/);
-    assert.match(view, /<th scope="col">Trạng thái<\/th>/);
+    assert.match(view, /<th scope="col">Nhân viên<\/th>/);
     assert.match(view, /<th scope="col">Khuôn mặt<\/th>/);
     assert.doesNotMatch(view, /<th scope="col">Tài khoản<\/th>|Đã đăng ký · <\?= \$faceCount \?> mẫu/);
     assert.match(view, /Nghỉ việc/);
@@ -47,5 +45,7 @@ test('automatic kiosk shows success only after server confirms persisted attenda
     assert.doesNotMatch(script, /CHỜ QUẢN TRỊ VIÊN XÁC NHẬN/);
     assert.match(script, /case 'SUCCESS'/);
     assert.match(script, /kiosk_record_attendance/);
-    assert.match(script, /ĐÃ GHI NHẬN LƯỢT NÀY/);
+    assert.match(script, /case 'SUCCESS':[^]*?finish\('success', 'Đã ghi nhận chấm công'/);
+    assert.match(script, /case 'PRESENCE_HELD':\s*finish\('idle',/);
+    assert.match(script, /if \(!autoPilot\) \{[^]*?finish\('preview',[^]*?return;\s*\}/);
 });

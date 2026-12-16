@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/../Service/OperationalLogger.php';
+
 require_once __DIR__ . '/AuthController.php';
 require_once __DIR__ . '/../Model/BO/EmployeeBO.php';
 require_once __DIR__ . '/../Model/BO/FaceEmbeddingBO.php';
@@ -671,6 +673,13 @@ final class FaceEnrollmentController
             $demoReason = is_array($duplicateResult)
                 ? (string)($duplicateResult['reason'] ?? 'UNKNOWN')
                 : 'UNKNOWN';
+            OperationalLogger::record(
+                'ENROLLMENT',
+                $demoUnchecked ? 'WARN' : 'INFO',
+                $demoUnchecked
+                    ? 'Mẫu khuôn mặt đã lưu nhưng kiểm tra trùng chưa hoàn tất.'
+                    : 'Đăng ký khuôn mặt đã lưu và đồng bộ với AI.'
+            );
             $this->jsonResponse([
                 'success' => true,
                 'saved' => count($ids),
@@ -715,7 +724,7 @@ final class FaceEnrollmentController
                     . ($similarity !== null ? ' (cosine ' . $similarity . ', không phải xác suất).' : '.')
                     . ' Chưa có ngưỡng chuẩn; Admin hãy kiểm tra hồ sơ đối chiếu rồi xác nhận. Năm ảnh vẫn được giữ.';
             } elseif (($check['status'] ?? '') === 'SUSPECTED_DUPLICATE' && $candidateCode !== '') {
-                if (($check['code'] ?? '') === 'OBSERVED_DUPLICATE_HARD_BLOCK') {
+                if (($check['code'] ?? '') === 'EXPERIMENTAL_DUPLICATE_HARD_BLOCK') {
                     $message = 'Khuôn mặt nghi trùng với ' . $candidateCode
                         . ($similarity !== null ? '; cosine ' . $similarity : '')
                         . '. Đã chạm mốc chặn trùng; không thể Admin xác nhận để lưu sang mã nhân viên khác.';

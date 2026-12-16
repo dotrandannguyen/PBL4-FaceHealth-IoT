@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../Model/BO/MyBO.php';
 require_once __DIR__ . '/../Service/AttendanceTimePolicy.php';
+require_once __DIR__ . '/../Service/MonthlyAttendanceSummary.php';
 require_once __DIR__ . '/AuthController.php';
 
 final class MyController
@@ -63,23 +64,44 @@ final class MyController
         $totalRows = 0;
         $error = null;
         $todayDate = (new DateTimeImmutable('now', new DateTimeZone('Asia/Ho_Chi_Minh')))->format('Y-m-d');
+        $monthMode = $activeTab === 'history' && ($this->queryText('month') !== '' || ($fromDate === '' && $toDate === ''));
+        $selectedMonth = substr($todayDate, 0, 7);
+        $monthlySummary = null;
+        if ($monthMode) {
+            $requestedMonth = $this->queryText('month');
+            $range = $requestedMonth === '' ? null : MonthlyAttendanceSummary::range($requestedMonth);
+            if ($range !== null) {
+                $selectedMonth = $requestedMonth;
+            } elseif ($requestedMonth !== '') {
+                $errors['month'] = 'Tháng không hợp lệ. Đang hiển thị tháng hiện tại.';
+            }
+            [$fromDate, $toDate] = MonthlyAttendanceSummary::range($selectedMonth);
+        }
         try {
             $profile = $this->my->findProfile($employeeId);
             if ($profile === null) {
                 $this->forbidden();
             }
             $today = $this->my->findToday($employeeId, $todayDate);
-            $totalRows = $this->my->countAttendanceHistory($employeeId, $fromDate, $toDate);
-            $totalPages = max(1, (int)ceil($totalRows / self::PAGE_SIZE));
-            $page = min($page, $totalPages);
-            $attendanceRows = $this->my->findAttendanceHistory(
-                $employeeId,
-                $fromDate,
-                $toDate,
-                self::PAGE_SIZE,
-                ($page - 1) * self::PAGE_SIZE
-            );
-            $healthRows = $this->my->findHealth($employeeId);
+            if ($activeTab === 'history') {
+                if ($monthMode) {
+                    $monthRows = array_values(array_filter(
+                        $this->my->findAttendanceHistory($employeeId, $fromDate, $toDate, PHP_INT_MAX, 0),
+                        static fn(array $row): bool => MonthlyAttendanceSummary::inRange($row, $fromDate, $toDate)
+                    ));
+                    $monthlySummary = MonthlyAttendanceSummary::build($monthRows, $fromDate, $toDate);
+                    $totalRows = count($monthRows);
+                    $page = min($page, max(1, (int)ceil($totalRows / self::PAGE_SIZE)));
+                    $attendanceRows = array_slice($monthRows, ($page - 1) * self::PAGE_SIZE, self::PAGE_SIZE);
+                } else {
+                    $totalRows = $this->my->countAttendanceHistory($employeeId, $fromDate, $toDate);
+                    $page = min($page, max(1, (int)ceil($totalRows / self::PAGE_SIZE)));
+                    $attendanceRows = $this->my->findAttendanceHistory($employeeId, $fromDate, $toDate, self::PAGE_SIZE, ($page - 1) * self::PAGE_SIZE);
+                }
+            }
+            if ($activeTab === 'monitoring') {
+                $healthRows = $this->my->findHealth($employeeId);
+            }
         } catch (Throwable $exception) {
             error_log('Self-service read failed: ' . $exception->getMessage());
             http_response_code(500);

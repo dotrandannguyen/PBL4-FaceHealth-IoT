@@ -86,6 +86,11 @@ final class ShiftDAO
     /** Lấy các phân ca trong một ngày, kèm tên nhân viên và thông tin ca. */
     public function findAssignmentsByDate(string $date): array
     {
+        return $this->findAssignmentsInRange($date, $date);
+    }
+
+    public function findAssignmentsInRange(string $startDate, string $endDate): array
+    {
         $pdo = $this->connection();
         $activeEmployee = Database::activeEmployeePredicate('NV', $pdo); $type=$this->shiftTypeExpression($pdo);
         $statement = $pdo->prepare(<<<SQL
@@ -102,10 +107,10 @@ final class ShiftDAO
             FROM PhanCaNhanVien PCN
             INNER JOIN NhanVien NV ON NV.MaNV = PCN.MaNV
             INNER JOIN CaLamViec CLV ON CLV.MaCa = PCN.MaCa
-            WHERE PCN.NgayLamViec = :work_date AND {$activeEmployee}
-            ORDER BY NV.MaNV
+            WHERE PCN.NgayLamViec BETWEEN :start_date AND :end_date AND {$activeEmployee}
+            ORDER BY PCN.NgayLamViec, NV.MaNV, CLV.GioBatDau, PCN.MaPhanCa
             SQL);
-        $statement->execute(['work_date' => $date]);
+        $statement->execute(['start_date' => $startDate, 'end_date' => $endDate]);
 
         return $statement->fetchAll();
     }
@@ -383,7 +388,7 @@ final class ShiftDAO
         } catch(Throwable $x){if($pdo->inTransaction())$pdo->rollBack();throw $x;}
     }
 
-    public function copyWeek(string $sourceWeek, string $targetWeek): array
+    public function copyWeek(string $sourceWeek, string $targetWeek, bool $keepOccupiedDays = false): array
     {
         $pdo=$this->connection(); $active=Database::activeEmployeePredicate('NV',$pdo); $lockSuffix=$pdo->getAttribute(PDO::ATTR_DRIVER_NAME)==='mysql'?' FOR UPDATE':''; $pdo->beginTransaction();
         try {
@@ -393,6 +398,15 @@ final class ShiftDAO
             if(!$rows){$pdo->commit();return ['processed'=>0,'created'=>0,'updated'=>0,'skipped'=>0];}
             $ids=array_values(array_unique(array_map(static fn($r)=>(int)$r['MaCa'],$rows))); $this->requireActiveShifts($pdo,$ids);
             $employees=array_values(array_unique(array_map(static fn($r)=>(int)$r['MaNV'],$rows))); $this->requireEmployees($pdo,$employees);
+            $occupied = [];
+            if ($keepOccupiedDays) {
+                $targetEnd = (new DateTimeImmutable($targetWeek))->modify('+6 days')->format('Y-m-d');
+                $existing = $pdo->prepare('SELECT MaNV, NgayLamViec FROM PhanCaNhanVien WHERE NgayLamViec BETWEEN :start_date AND :end_date' . $lockSuffix);
+                $existing->execute(['start_date' => $targetWeek, 'end_date' => $targetEnd]);
+                foreach ($existing->fetchAll(PDO::FETCH_ASSOC) as $entry) {
+                    $occupied[(int)$entry['MaNV']][(string)$entry['NgayLamViec']] = true;
+                }
+            }
             $find=$pdo->prepare('SELECT MaPhanCa FROM PhanCaNhanVien WHERE MaNV=:employee_id AND MaCa=:shift_id AND NgayLamViec=:work_date'.$lockSuffix);
             $type=$this->shiftTypeExpression($pdo); $getShift=$pdo->prepare("SELECT MaCa,GioBatDau,GioKetThuc,{$type} AS LoaiCa FROM CaLamViec WHERE MaCa=:id");
             $insert=$pdo->prepare('INSERT INTO PhanCaNhanVien(MaNV,MaCa,NgayLamViec) VALUES(:employee_id,:shift_id,:work_date)');
@@ -400,6 +414,7 @@ final class ShiftDAO
             foreach($rows as $row) {
                 $offset=(int)(new DateTimeImmutable($sourceWeek))->diff(new DateTimeImmutable((string)$row['NgayLamViec']))->days;
                 $date=(new DateTimeImmutable($targetWeek))->modify('+'.$offset.' days')->format('Y-m-d'); $employee=(int)$row['MaNV']; $shiftId=(int)$row['MaCa']; $r['processed']++;
+                if (isset($occupied[$employee][$date])) { $r['skipped']++; continue; }
                 $find->execute(['employee_id'=>$employee,'shift_id'=>$shiftId,'work_date'=>$date]);
                 if($find->fetchColumn()!==false){$r['skipped']++;continue;}
                 $this->requireMultiShiftSchema($pdo);
@@ -688,48 +703,6 @@ private function requireActiveShiftForUpdate(PDO $pdo, int $shiftId): void
         $statement->execute(['id' => $id]);
 
         return $statement->fetchColumn() !== false;
-    }
-
-    public function getWorkSessionMergeGapMinutes(): int
-    {
-        $pdo = $this->connection();
-        try {
-            $driver = (string)$pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
-            if ($driver === 'sqlite') {
-                $exists = (bool)$pdo->query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='CauHinhChamCong'")->fetchColumn();
-            } else {
-                $stmt = $pdo->prepare("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'CauHinhChamCong'");
-                $stmt->execute();
-                $exists = (bool)$stmt->fetchColumn();
-            }
-            if (!$exists) return 30;
-            $stmt = $pdo->prepare('SELECT GiaTri FROM CauHinhChamCong WHERE MaCauHinh = :key');
-            $stmt->execute(['key' => 'WORK_SESSION_MERGE_GAP_MINUTES']);
-            $value = $stmt->fetchColumn();
-            return $value !== false && ctype_digit((string)$value) && (int)$value <= 1440 ? (int)$value : 30;
-        } catch (PDOException $e) {
-            throw new RuntimeException('Không thể đọc cấu hình gộp phiên chấm công.', 0, $e);
-        }
-    }
-
-    public function saveWorkSessionMergeGapMinutes(int $minutes): void
-    {
-        if ($minutes < 0 || $minutes > 1440) throw new InvalidArgumentException('Khoảng cách gộp phải từ 0 đến 1440 phút.');
-        $pdo = $this->connection();
-        try {
-            $stmt = $pdo->prepare('UPDATE CauHinhChamCong SET GiaTri = :value WHERE MaCauHinh = :key');
-            $stmt->execute(['value' => (string)$minutes, 'key' => 'WORK_SESSION_MERGE_GAP_MINUTES']);
-            if ($stmt->rowCount() === 0) {
-                $check = $pdo->prepare('SELECT 1 FROM CauHinhChamCong WHERE MaCauHinh = :key');
-                $check->execute(['key' => 'WORK_SESSION_MERGE_GAP_MINUTES']);
-                if (!$check->fetchColumn()) {
-                    $insert = $pdo->prepare('INSERT INTO CauHinhChamCong(MaCauHinh,GiaTri) VALUES(:key,:value)');
-                    $insert->execute(['key' => 'WORK_SESSION_MERGE_GAP_MINUTES', 'value' => (string)$minutes]);
-                }
-            }
-        } catch (PDOException $e) {
-            throw new RuntimeException('Chưa có bảng cấu hình phiên. Hãy chạy migration multi-shift trước khi lưu.', 0, $e);
-        }
     }
 
     private function connection(): PDO

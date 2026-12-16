@@ -4,7 +4,6 @@
     <section class="workspace" aria-labelledby="device-list-title">
         <div class="workspace-toolbar">
             <h1 id="device-list-title">Thiết bị<?php if ($error === null): ?> (<?= count($devices) ?>)<?php endif; ?></h1>
-            <p class="device-list-description">Danh sách thiết bị chấm công đã được khai báo trong hệ thống.</p>
         </div>
 
         <?php if ($error !== null): ?>
@@ -21,10 +20,10 @@
                     <tbody>
                         <?php foreach ($devices as $device): ?>
                             <tr>
-                                <td><span class="employee-code">TB<?= str_pad((string)(int)$device['MaTB'], 3, '0', STR_PAD_LEFT) ?></span></td>
-                                <td><?= $h($device['LoaiTB'] ?? '--') ?></td>
-                                <td><?= $h($device['TrangThai'] ?? '--') ?></td>
-                                <td>
+                                <td data-label="Mã thiết bị"><span class="employee-code">TB<?= str_pad((string)(int)$device['MaTB'], 3, '0', STR_PAD_LEFT) ?></span></td>
+                                <td data-label="Loại thiết bị"><?= $h($device['LoaiTB'] ?? '--') ?></td>
+                                <td data-label="Trạng thái"><?= $h($device['TrangThai'] ?? '--') ?></td>
+                                <td data-label="Màn hình chấm công">
                                     <?php if ($attendanceCameraDeviceId !== null && (int)$device['MaTB'] === $attendanceCameraDeviceId): ?>
                                         <a class="button button--secondary button--small" href="/?action=man-hinh-cham-cong&amp;device_id=<?= (int)$device['MaTB'] ?>">Mở màn hình chấm công</a>
                                     <?php else: ?>

@@ -45,3 +45,14 @@ dist/
 *.sqlite3
 *.mdf
 *.ldf
+
+# Local clone artifacts
+database_before_cleanup.sql
+/database_backups/
+.DS_Store
+Thumbs.db
+/models/**/*.onnx
+ESP32-CAM/include/local_config.h
+IoT_Integration/esp8266_max30102/local_config.h
+ESP32-CAM/.pio/
+IoT_Integration/esp8266_max30102/.pio/

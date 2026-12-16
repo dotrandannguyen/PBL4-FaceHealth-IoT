@@ -27,8 +27,12 @@ The launcher starts the local web, camera, and AI services. Do not run a second 
 
 ## Face model and attendance status
 
-The default profile is `buffalo_l_finetuned`; its 512-dimensional ONNX file is versioned with Git LFS. The configured recognition threshold is `0.25919216871261597`. The AI service is currently `PREVIEW_ONLY`; the threshold has not been certified for real-world attendance. Kiosk auto-write remains disabled in the sample configuration. No real attendance result should be reported until recognition and attendance policies are validated.
+The default profile is `buffalo_l_finetuned`; its 512-dimensional ONNX file is versioned with Git LFS. The configured recognition threshold is `0.387`. The AI service is currently `PREVIEW_ONLY`; the threshold has not been certified for real-world attendance. Kiosk auto-write remains disabled in the sample configuration. No real attendance result should be reported until recognition and attendance policies are validated.
 
 ## Tests
 
 Use the Python test suite under `tests/` and PHP checks under `tests/`. Camera and human-recognition tests require a real device/person and are not implied to pass by unit tests. Do not commit `.env`, database dumps, face images, gallery data, or generated evidence.
+
+### Chay PBL4 va xem log trong terminal (Windows)
+
+Tu thu muc goc cua repository, chay `python run_pbl4.py` sau khi cai XAMPP, Python va cau hinh `.env` cua ung dung. Lenh hien thi log goc cua cac dich vu trong cung terminal. `Ctrl+C` chi dung xem log, khong tat cac dich vu.

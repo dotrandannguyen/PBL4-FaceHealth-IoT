@@ -1,6 +1,7 @@
 """InsightFace buffalo_l detection, embedding extraction, and head-pose estimation."""
 
 import hashlib
+import logging
 import os
 from pathlib import Path
 import numpy as np
@@ -279,7 +280,7 @@ class FaceRecognitionEngine:
                 self._model_path = model_path
                 ACTIVE_MODEL_SHA256 = model_sha256
                 self._initialized = True
-                print(f"[face_engine] {MODEL_NAME} + buffalo_l SCRFD (CPU) ready; SHA-256={model_sha256}.")
+                logging.getLogger("ai1.model").info("Fine-tuned model and face detector are ready.")
             except Exception as exc:
                 self._app = None
                 self._recognition_model = None

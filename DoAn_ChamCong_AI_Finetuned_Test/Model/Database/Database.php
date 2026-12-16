@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/../../Service/OperationalLogger.php';
+
 final class Database
 {
     private static ?PDO $connection = null;
@@ -38,12 +40,24 @@ final class Database
             $database
         );
 
-        self::$connection = new PDO($dsn, $username, $password, [
-            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-            PDO::ATTR_EMULATE_PREPARES => false,
-        ]);
-        self::$connection->exec("SET time_zone = '+07:00'");
+        try {
+            self::$connection = new PDO($dsn, $username, $password, [
+                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+                PDO::ATTR_EMULATE_PREPARES => false,
+            ]);
+            self::$connection->exec("SET time_zone = '+07:00'");
+        } catch (Throwable $exception) {
+            self::$connection = null;
+            OperationalLogger::record(
+                'DATABASE',
+                'ERROR',
+                'Kết nối cơ sở dữ liệu không thành công.',
+                'database-connect-failed',
+                60
+            );
+            throw $exception;
+        }
 
         return self::$connection;
     }

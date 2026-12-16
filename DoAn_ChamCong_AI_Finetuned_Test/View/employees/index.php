@@ -14,7 +14,8 @@ require __DIR__ . '/../layouts/header.php';
             <div class="notice notice--error" role="alert"><?= htmlspecialchars((string)$deleteErrorMessage, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></div>
         <?php endif; ?>
         <div class="workspace-toolbar">
-            <h1 class="visually-hidden" id="employee-list-title">Nhân viên (<span id="visible-count"><?= count($listedEmployees) ?></span>)</h1>
+            <h1 class="visually-hidden" id="employee-list-title">Danh sách nhân viên</h1>
+            <p class="employee-result-count" aria-live="polite"><strong id="visible-count"><?= count($listedEmployees) ?></strong> nhân viên</p>
             <label class="search-field">
                 <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
                     <circle cx="10.8" cy="10.8" r="6.3" stroke="currentColor" stroke-width="1.7"/>
@@ -42,9 +43,7 @@ require __DIR__ . '/../layouts/header.php';
                     <caption class="visually-hidden">Danh sách nhân viên và trạng thái đăng ký khuôn mặt</caption>
                     <thead>
                     <tr>
-                        <th scope="col">Mã nhân viên</th>
-                        <th scope="col">Họ tên</th>
-                        <th scope="col">Trạng thái</th>
+                        <th scope="col">Nhân viên</th>
                         <th scope="col">Khuôn mặt</th>
                         <th scope="col"><span class="visually-hidden">Thao tác</span></th>
                     </tr>
@@ -64,17 +63,16 @@ require __DIR__ . '/../layouts/header.php';
                             . '? Chỉ có thể xóa nếu nhân viên chưa đăng ký khuôn mặt và không có lịch sử hoặc dữ liệu liên quan. Nếu đủ điều kiện, hồ sơ và tài khoản liên kết sẽ bị xóa vĩnh viễn; thao tác này không thể hoàn tác.';
                         ?>
                         <tr class="employee-row" data-status="<?= $isInactive ? 'inactive' : 'active' ?>" data-search="<?= htmlspecialchars($searchValue, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>">
-                            <td><span class="employee-code"><?= htmlspecialchars($employeeCode, ENT_QUOTES, 'UTF-8') ?></span></td>
-                            <td class="employee-name"><?= htmlspecialchars($employeeName !== '' ? $employeeName : 'Chưa cập nhật', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></td>
-                            <td><?= $isInactive ? 'Đã nghỉ việc' : 'Đang làm việc' ?></td>
-                            <td>
+                                                        <?php $nameParts = preg_split('/\s+/u', trim($employeeName)) ?: []; $nameInitial = $employeeName === '' ? '?' : mb_strtoupper(mb_substr((string)end($nameParts), 0, 1, 'UTF-8'), 'UTF-8'); ?>
+                            <td class="employee-name" data-label="Nhân viên"><span class="person-cell"><span class="person-avatar" aria-hidden="true"><?= htmlspecialchars($nameInitial, ENT_QUOTES, 'UTF-8') ?></span><span><?= htmlspecialchars($employeeName !== '' ? $employeeName : 'Chưa cập nhật', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?><small class="person-sub"><?= htmlspecialchars($employeeCode, ENT_QUOTES, 'UTF-8') ?><?= $isInactive ? ' · Đã nghỉ việc' : '' ?></small></span></span></td>
+                            <td data-label="Khuôn mặt">
                                 <?php if ($faceCount >= 5): ?>
-                                    <span class="status-pill status-pill--registered"><span aria-hidden="true"></span>Đã đăng ký</span>
+                                    <span class="status-text status-text--success">Đã đăng ký</span>
                                 <?php else: ?>
-                                    <span class="status-pill status-pill--pending"><span aria-hidden="true"></span>Chưa đăng ký</span>
+                                    <span class="status-text status-text--warning">Chưa đăng ký</span>
                                 <?php endif; ?>
                             </td>
-                            <td class="employee-actions">
+                            <td class="employee-actions" data-label="Thao tác">
                                 <details class="employee-action-menu">
                                     <summary class="employee-action-trigger"><span>Thao tác</span><span class="employee-action-dots" aria-hidden="true">···</span></summary>
                                     <div class="employee-action-list" role="group" aria-label="Thao tác với <?= htmlspecialchars($employeeCode, ENT_QUOTES, 'UTF-8') ?>">

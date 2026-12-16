@@ -26,7 +26,7 @@ class CloneModelProfileTests(unittest.TestCase):
     def test_clone_database_and_write_guards_are_xampp_only(self):
         db = (ROOT / "Model" / "Database" / "Database.php").read_text(encoding="utf-8")
         launcher = (ROOT / "scripts" / "start_test_clone.ps1").read_text(encoding="utf-8")
-        env = (ROOT / ".env.example").read_text(encoding="utf-8-sig")
+        env = (ROOT / ".env").read_text(encoding="utf-8-sig")
         kiosk = (ROOT / "Controller" / "KioskController.php").read_text(encoding="utf-8")
         self.assertIn("doan_chamcong_ai_finetuned_test", db)
         self.assertIn("127.0.0.1", db)
@@ -34,7 +34,7 @@ class CloneModelProfileTests(unittest.TestCase):
         self.assertIn("doan_chamcong_ai_finetuned_test", launcher)
         self.assertNotIn("sqlcmd.exe", launcher.lower())
         self.assertIn("APP_DB_WRITES_ENABLED=1", env)
-        self.assertIn("KIOSK_AUTO_PILOT_ENABLED=0", env)
+        self.assertIn("KIOSK_AUTO_PILOT_ENABLED=1", env)
         self.assertNotIn("KIOSK_ATTENDANCE_WRITES_ENABLED", env)
         self.assertIn("KIOSK_AUTO_PILOT_ENABLED", kiosk)
         self.assertIn("Database::assertFineTunedCloneConnection()", kiosk)

@@ -57,7 +57,7 @@
     let lastEnrollmentNotice = '';
 
     const scheduleAutoScan = (delay) => {
-        if (!autoPilot || document.hidden || autoScanTimer !== null) return;
+        if (document.hidden || autoScanTimer !== null) return;
         autoScanTimer = window.setTimeout(() => {
             autoScanTimer = null;
             void runScan();
@@ -76,12 +76,12 @@
                 scanLocked = false;
                 if (enrollmentScanLock) return;
                 if (deviceReady && cameraAvailable) {
-                    setStatus('Vui lòng nhìn vào camera.', 'idle');
-                    hint.hidden = false;
+                    setStatus('Nhìn vào camera', 'idle');
+                    hint.hidden = true;
                     scheduleAutoScan(900);
                 } else if (deviceReady) {
-                    setStatus('CAMERA CHƯA SẴN SÀNG', 'offline');
-                    hint.hidden = false;
+                    setStatus('Camera chưa sẵn sàng', 'offline');
+                    hint.hidden = true;
                 }
             },
         })
@@ -90,6 +90,7 @@
     const setStatus = (message, state) => {
         status.textContent = message;
         status.dataset.state = state;
+        status.hidden = false;
     };
 
     const updateClock = () => {
@@ -173,8 +174,8 @@
                 if (enrollmentState !== 'IDLE') {
                     enrollmentState = 'IDLE';
                     if (!scanLocked) {
-                        setStatus('Vui lòng nhìn vào camera.', 'idle');
-                        hint.hidden = false;
+                        setStatus('Nhìn vào camera', 'idle');
+                        hint.hidden = true;
                         startPreview();
                     }
                 }
@@ -199,36 +200,36 @@
                 }, expectedPose)
                 : '';
             enrollmentMessage.textContent = state === 'AWAITING_CONFIRMATION'
-                ? 'Đã đủ 5 ảnh. Admin đang kiểm tra và xác nhận lưu.'
+                ? 'Đã đủ 5 ảnh. Quản lý đang kiểm tra và xác nhận lưu.'
                 : (dynamicInstruction || (enrollmentUi
                     ? enrollmentUi.guidanceFor({ ...payload, state })
                     : 'Hãy làm theo hướng dẫn trên màn hình.'));
             if (state === 'ENROLLING') {
                 enrollmentScanLock = true;
-                setStatus('ĐANG ĐĂNG KÝ KHUÔN MẶT', 'processing');
+                setStatus('Đang đăng ký khuôn mặt…', 'processing');
             } else if (state === 'AWAITING_CONFIRMATION') {
                 enrollmentScanLock = true;
-                enrollmentMessage.textContent = 'Đã đủ 5 ảnh. Admin đang kiểm tra và xác nhận lưu.';
-                setStatus('ĐĂNG KÝ HOÀN TẤT · CHỜ XÁC NHẬN', 'processing');
+                enrollmentMessage.textContent = 'Đã đủ 5 ảnh. Quản lý đang kiểm tra và xác nhận lưu.';
+                setStatus('Đã chụp đủ 5 góc · Chờ quản lý xác nhận', 'processing');
             } else if (state === 'MANUAL_FALLBACK') {
                 updateEnrollmentRing({}, state);
                 enrollmentScanLock = true;
-                enrollmentMessage.textContent = 'Tự động đã tạm dừng. Admin có thể chuyển sang chụp thủ công.';
-                setStatus('CẦN ADMIN TIẾP TỤC ĐĂNG KÝ', 'error');
+                enrollmentMessage.textContent = 'Tự động đã tạm dừng. Quản lý có thể chuyển sang chụp thủ công.';
+                setStatus('Cần quản lý tiếp tục đăng ký', 'error');
             } else if (state === 'OFFLINE' || state === 'FAILED' || state === 'EXPIRED') {
                 updateEnrollmentRing({}, state);
                 enrollmentMessage.textContent = enrollmentUi
                     ? enrollmentUi.guidanceFor({ ...payload, state })
                     : 'Phiên đăng ký đã dừng. Vui lòng báo quản lý.';
                 enrollmentScanLock = true;
-                setStatus(state === 'OFFLINE' ? 'CAMERA CHƯA SẴN SÀNG' : 'PHIÊN ĐĂNG KÝ ĐÃ DỪNG', 'error');
+                setStatus(state === 'OFFLINE' ? 'Camera chưa sẵn sàng' : 'Đăng ký đã tạm dừng', 'error');
             } else if (state === 'COMPLETED') {
                 updateEnrollmentRing({}, state);
                 enrollmentScanLock = false;
                 enrollmentPanel.hidden = true;
                 if (lastEnrollmentNotice !== state) {
                     lastEnrollmentNotice = state;
-                    finish('success', 'ĐĂNG KÝ KHUÔN MẶT THÀNH CÔNG', 'Đã thu đủ 5 góc.',
+                    finish('success', 'Đăng ký khuôn mặt hoàn tất', 'Đã thu đủ 5 góc.',
                         payload.employee_name ? `Đăng ký hoàn tất: ${payload.employee_name}` : '');
                 }
             } else if (state === 'CANCELLED') {
@@ -240,7 +241,7 @@
                     setStatus('Phiên đăng ký đã được hủy.', 'idle');
                     result.textContent = '';
                     result.hidden = true;
-                    hint.hidden = false;
+                    hint.hidden = true;
                 }
             } else if (state === 'FAILED') {
                 enrollmentScanLock = false;
@@ -249,7 +250,7 @@
             updateEnrollmentRing({}, 'OFFLINE');
             if (error.message === 'AUTH_REQUIRED') {
                 enrollmentPanel.hidden = true;
-                if (!scanLocked) setStatus('PHIÊN ĐĂNG NHẬP ĐÃ HẾT HẠN', 'offline');
+                if (!scanLocked) setStatus('Phiên đăng nhập đã hết hạn', 'offline');
             }
         } finally {
             enrollmentBusy = false;
@@ -302,7 +303,7 @@
                     cameraEmpty.hidden = true;
                     hint.textContent = defaultHint;
                     if (!scanLocked && status.dataset.state === 'offline') {
-                        setStatus('Vui lòng nhìn vào camera.', 'idle');
+                        setStatus('Nhìn vào camera', 'idle');
                     }
                     if (!scanLocked) scheduleAutoScan(500);
                     resolve();
@@ -313,9 +314,9 @@
                     camera.hidden = true;
                     cameraEmpty.hidden = false;
                     cameraEmpty.textContent = 'Không thể đọc hình ảnh từ camera. Hãy thử kết nối lại.';
-                    hint.textContent = 'Chấm công tạm dừng vì camera chưa gửi được hình hợp lệ.';
+                    hint.textContent = 'Thử kết nối lại hoặc báo quản lý.';
                     hint.hidden = false;
-                    if (!scanLocked) setStatus('CAMERA CHƯA SẴN SÀNG', 'offline');
+                    if (!scanLocked) setStatus('Camera chưa sẵn sàng', 'offline');
                     resolve();
                 };
                 camera.src = nextUrl;
@@ -330,10 +331,10 @@
                     : userFacingMessage(error.message, 'Camera chưa sẵn sàng. Vui lòng thử lại.');
                 hint.textContent = error.message === 'AUTH_REQUIRED'
                     ? 'Đăng nhập lại để tiếp tục chấm công.'
-                    : 'Chấm công đang tạm dừng cho đến khi camera gửi được hình ảnh mới.';
+                    : 'Thử kết nối lại hoặc báo quản lý.';
                 hint.hidden = false;
                 if (!scanLocked) setStatus(error.message === 'AUTH_REQUIRED'
-                    ? 'PHIÊN ĐĂNG NHẬP ĐÃ HẾT HẠN' : 'CAMERA CHƯA SẴN SÀNG', 'offline');
+                    ? 'Phiên đăng nhập đã hết hạn' : 'Camera chưa sẵn sàng', 'offline');
             }
         } finally {
             previewBusy = false;
@@ -363,6 +364,7 @@
     const finish = (state, title, details = '', greeting = '') => {
         window.clearTimeout(enrollmentTimer);
         setStatus(title, state);
+        status.hidden = true;
         result.textContent = '';
         result.hidden = true;
         hint.hidden = true;
@@ -398,7 +400,7 @@
             const payload = await readJson(response);
             if (!response.ok || !payload.success) throw new Error('RECOGNITION_UNAVAILABLE');
             if (payload.state === 'COMPLETED' || payload.state === 'ABORTED') return payload;
-            setStatus('Đang nhận diện...', 'processing');
+            setStatus('Đang nhận diện…', 'processing');
             await wait(180);
         }
         throw new Error('RECOGNITION_TIMEOUT');
@@ -428,52 +430,49 @@
                 const isCheckin = payload.action === 'checkin';
                 const actionText = isCheckin ? 'giờ vào' : 'giờ ra';
                 const details = `Mã nhân viên: ${payload.employee_id}. Đã ghi nhận ${actionText}${payload.time ? ` lúc ${payload.time}` : ''}.`;
-                finish('success', 'CHẤM CÔNG THÀNH CÔNG', details,
+                finish('success', 'Đã ghi nhận chấm công', details,
                     employeeName ? `Chào mừng, ${employeeName}!` : '');
                 break;
             }
             case 'UNKNOWN':
-                finish('unknown', 'KHÔNG NHẬN DIỆN ĐƯỢC', 'Vui lòng đứng trước camera và thử lại.');
+                finish('unknown', 'Chưa nhận diện được', 'Vui lòng đứng trước camera và thử lại.');
                 break;
             case 'ACTIVE_SESSION':
                 scanLocked = false;
-                setStatus('ĐANG TRONG PHIÊN LÀM VIỆC', 'idle');
+                setStatus('Bạn đang trong ca làm việc', 'idle');
                 result.textContent = 'Hệ thống tự xác định lượt tiếp theo theo lịch ca.';
                 result.hidden = false;
-                hint.hidden = false;
-                hint.textContent = 'Lượt chấm công tiếp theo sẽ được nhận tự động theo lịch đã phân.';
+                hint.hidden = true;
                 scheduleAutoScan(1800);
                 break;
             case 'WAITING_FOR_SHIFT':
                 scanLocked = false;
-                setStatus('ĐANG CHỜ CA TIẾP THEO', 'idle');
+                setStatus('Đang chờ ca tiếp theo', 'idle');
                 result.textContent = 'Chưa đến thời điểm của ca tiếp theo.';
                 result.hidden = false;
-                hint.hidden = false;
-                hint.textContent = 'Hệ thống sẽ tự tiếp tục nhận diện theo lịch ca.';
+                hint.hidden = true;
                 scheduleAutoScan(3000);
                 break;
             case 'ALREADY_COMPLETED':
                 scanLocked = false;
-                setStatus('ĐÃ HOÀN TẤT CÁC CA HÔM NAY', 'idle');
+                setStatus('Đã hoàn tất các ca hôm nay', 'idle');
                 result.textContent = 'Hệ thống tiếp tục chờ lịch ca tiếp theo.';
                 result.hidden = false;
-                hint.hidden = false;
-                hint.textContent = 'Lượt chấm công được xác định tự động theo lịch đã phân.';
+                hint.hidden = true;
                 scheduleAutoScan(5000);
                 break;
             case 'PRESENCE_HELD':
-                finish('idle', 'ĐÃ GHI NHẬN LƯỢT NÀY', 'Hãy rời khỏi khung hình trước khi chấm công lượt tiếp theo.',
+                finish('idle', 'Lượt này đã được ghi nhận', 'Hãy rời khỏi khung hình trước khi chấm công lượt tiếp theo.',
                     employeeName ? `Xin chào, ${employeeName}!` : '');
                 break;
             case 'OFFLINE':
-                finish('offline', payload.code === 'CAMERA_SOURCE_UNAVAILABLE' ? 'CAMERA CHƯA SẴN SÀNG' : 'KHÔNG KẾT NỐI ĐƯỢC MÁY CHỦ.',
+                finish('offline', payload.code === 'CAMERA_SOURCE_UNAVAILABLE' ? 'Camera chưa sẵn sàng' : 'Không kết nối được hệ thống',
                     userFacingMessage(payload.message, 'Chưa ghi nhận chấm công. Vui lòng thử lại.'),
                     employeeName ? `Xin chào, ${employeeName}!` : '');
                 break;
             default: {
                 const identified = Boolean(employeeName);
-                finish('error', identified ? 'CHƯA THỂ CHẤM CÔNG' : 'CẦN QUÉT LẠI',
+                finish('error', identified ? 'Chưa thể ghi nhận chấm công' : 'Vui lòng thử lại',
                     userFacingMessage(payload.message, 'Chưa ghi được chấm công. Vui lòng thử lại.'),
                     identified ? `Xin chào, ${employeeName}!` : '');
             }
@@ -483,7 +482,7 @@
     const presentRecognitionFailure = (recognition) => {
         const payload = recognition.result || {};
         if ((payload.reason || '') === 'UNKNOWN') {
-            finish('unknown', 'KHÔNG NHẬN DIỆN ĐƯỢC', 'Vui lòng đứng trước camera và thử lại.');
+            finish('unknown', 'Chưa nhận diện được', 'Vui lòng đứng trước camera và thử lại.');
             return;
         }
         const messages = {
@@ -496,7 +495,7 @@
             MODEL_UNAVAILABLE: 'Dịch vụ nhận diện chưa sẵn sàng. Vui lòng báo quản lý.',
             GALLERY_UNAVAILABLE: 'Dữ liệu khuôn mặt chưa sẵn sàng. Vui lòng báo quản lý.',
         };
-        finish('error', 'CẦN QUÉT LẠI', messages[payload.retry_reason] || 'Chưa nhận diện được ổn định. Vui lòng thử lại.');
+        finish('error', 'Vui lòng thử lại', messages[payload.retry_reason] || 'Chưa nhận diện được ổn định. Vui lòng thử lại.');
     };
 
     const runScan = async () => {
@@ -504,9 +503,9 @@
         if (!cameraAvailable) {
             cameraEmpty.hidden = false;
             cameraEmpty.textContent = 'Camera chưa sẵn sàng. Vui lòng thử lại hoặc báo quản lý.';
-            hint.hidden = false;
-            hint.textContent = 'Chấm công đang tạm dừng cho đến khi camera gửi được hình ảnh hợp lệ.';
-            setStatus('CAMERA CHƯA SẴN SÀNG', 'offline');
+            hint.hidden = true;
+            hint.textContent = 'Thử kết nối lại hoặc báo quản lý.';
+            setStatus('Camera chưa sẵn sàng', 'offline');
             return;
         }
         scanLocked = true;
@@ -515,7 +514,7 @@
         resultFrame.hidden = true;
         result.hidden = true;
         hint.hidden = true;
-        setStatus('Đang nhận diện...', 'processing');
+        setStatus('Đang nhận diện…', 'processing');
         cameraEmpty.hidden = true;
 
         try {
@@ -524,7 +523,7 @@
                 readJson,
                 csrfToken,
                 onPreparing: (attempt, total) => {
-                    setStatus(`Đang chuẩn bị nhận diện (${attempt}/${total})...`, 'processing');
+                    setStatus('Đang kết nối với hệ thống nhận diện…', 'processing');
                 },
             });
             if (!startResponse.ok || !start.success || !/^[a-f0-9]{32}$/.test(start.session_id || '')) {
@@ -552,7 +551,13 @@
                 });
                 return;
             }
-            setStatus('Đang ghi nhận giờ công...', 'processing');
+            if (!autoPilot) {
+                const employeeName = typeof recognitionResult.ho_ten === 'string' ? recognitionResult.ho_ten.trim() : '';
+                const employeeCode = recognitionResult.ma_nv ? `Mã nhân viên: NV${String(recognitionResult.ma_nv).padStart(3, '0')}.` : '';
+                finish('preview', 'Đã nhận diện · Chưa ghi chấm công', employeeCode, employeeName ? `Xin chào, ${employeeName}!` : '');
+                return;
+            }
+            setStatus('Đang ghi nhận giờ công…', 'processing');
             const { response, payload } = await recordAttendance(start.session_id);
             if (!response.ok && response.status >= 500) {
                 presentAttendance({ state: 'OFFLINE', message: payload.message || 'Máy chủ chưa ghi được lượt này.', employee_name: recognitionResult.ho_ten });
@@ -568,12 +573,12 @@
             const aiOffline = error.message === 'AI1_UNAVAILABLE'
                 || error.message === 'SERVER_OFFLINE' || error.message === 'RECOGNITION_UNAVAILABLE';
             const offline = cameraOffline || aiOffline;
-            const title = authExpired ? 'PHIÊN ĐĂNG NHẬP ĐÃ HẾT HẠN'
-                    : cameraOffline ? 'CAMERA CHƯA SẴN SÀNG'
-                    : aiOffline ? 'DỊCH VỤ NHẬN DIỆN CHƯA SẴN SÀNG'
-                        : aiPreparing ? 'ĐANG CHUẨN BỊ NHẬN DIỆN'
-                            : galleryUnavailable ? 'DỮ LIỆU KHUÔN MẶT CHƯA SẴN SÀNG'
-                                : aiBusy ? 'HỆ THỐNG ĐANG BẬN' : 'CẦN QUÉT LẠI';
+            const title = authExpired ? 'Phiên đăng nhập đã hết hạn'
+                    : cameraOffline ? 'Camera chưa sẵn sàng'
+                    : aiOffline ? 'Dịch vụ nhận diện chưa sẵn sàng'
+                        : aiPreparing ? 'Đang chuẩn bị nhận diện…'
+                            : galleryUnavailable ? 'Dữ liệu khuôn mặt chưa sẵn sàng'
+                                : aiBusy ? 'Hệ thống đang bận' : 'Vui lòng thử lại';
             finish(authExpired || offline ? 'offline' : (aiPreparing || aiBusy ? 'processing' : 'error'), title,
                 authExpired ? 'Đăng nhập lại để tiếp tục chấm công.'
                     : cameraOffline ? 'Không nhận được hình ảnh từ camera. Chấm công đã tạm dừng.'
@@ -581,11 +586,11 @@
                             ? 'Dịch vụ nhận diện chưa sẵn sàng. Vui lòng thử lại hoặc báo quản lý.'
                             : aiPreparing ? 'Hệ thống đang chuẩn bị nhận diện. Vui lòng thử lại sau.'
                                 : galleryUnavailable ? 'Dữ liệu khuôn mặt chưa sẵn sàng. Không thể bắt đầu nhận diện.'
-                                    : aiBusy ? 'Một phiên nhận diện hoặc đăng ký đang giữ camera. Chờ phiên đó kết thúc rồi thử lại.'
+                                    : aiBusy ? 'Camera đang được sử dụng. Vui lòng chờ trong giây lát.'
                                         : aiOffline ? 'Dịch vụ nhận diện chưa sẵn sàng. Vui lòng báo quản lý.'
                     : (error.message === 'START_FAILED'
                         ? 'Không thể bắt đầu lượt quét. Vui lòng thử lại.'
-                        : userFacingMessage(error.message, 'Không thể hoàn tất lượt quét. Chưa ghi nhận chấm công. Vui lòng thử lại.')));
+                        : userFacingMessage(error.message, 'Chưa ghi nhận chấm công. Vui lòng thử lại.')));
         }
     };
 

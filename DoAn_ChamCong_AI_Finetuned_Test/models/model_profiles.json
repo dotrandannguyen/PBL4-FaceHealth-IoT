@@ -4,8 +4,8 @@
     "finetuned": {
       "recognition_onnx": "models/finetuned/iresnet50_arcface_final.onnx",
       "sha256": "38bcf8038914effe0b6172012d5d76dbf183c5c5025edac0ee7656cdec1e1373",
-      "threshold_reference": 0.25919216871261597,
-      "threshold_source": "final validation; not cleared for attendance writes",
+      "threshold_reference": 0.387,
+      "threshold_source": "2026-12-16 DigiFace validation candidate; independent test does not clear attendance writes",
       "threshold_status": "PREVIEW_ONLY",
       "gallery_backend": "php_mysql",
       "gallery_database": "doan_chamcong_ai_finetuned_test",

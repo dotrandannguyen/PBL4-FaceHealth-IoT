@@ -1,5 +1,11 @@
 <?php require __DIR__ . '/../layouts/header.php'; ?>
-<main class="auth-container">
+<main class="auth-container auth-layout">
+    <div class="auth-brand-visual" aria-hidden="true">
+        <div class="auth-brand-art">
+            <svg viewBox="0 0 100 100" fill="none"><path d="M35 18H21a3 3 0 0 0-3 3v14m47-17h14a3 3 0 0 1 3 3v14M18 65v14a3 3 0 0 0 3 3h14m47-17v14a3 3 0 0 1-3 3H65" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><circle cx="50" cy="50" r="20" stroke="currentColor" stroke-width="3"/><path d="m41 50 6 6 12-12" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+        <span>Chấm công AI</span>
+    </div>
     <section class="form-panel auth-panel" aria-labelledby="login-title">
         <h1 id="login-title">Đăng nhập</h1>
 

@@ -12,7 +12,6 @@ $baseQuery = [
 $healthPageUrl = static function (int $targetPage) use ($baseQuery): string {
     return '/?' . http_build_query($baseQuery + ['health_page' => $targetPage]);
 };
-$chartJson = json_encode($chartData, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
 ?>
 <main class="page-container">
     <section class="workspace" aria-label="Lịch sử sức khỏe nhân viên">
@@ -39,26 +38,21 @@ $chartJson = json_encode($chartData, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS
             <div class="workspace-filter-actions">
                 <label for="monitoring-page-size">Số dòng<select id="monitoring-page-size" name="per_page"><?php foreach ([5, 10, 20, 50] as $size): ?><option value="<?= $size ?>" <?= $size === $pageSize ? 'selected' : '' ?>><?= $size ?></option><?php endforeach; ?></select></label>
                 <button class="button button--primary button--small" type="submit">Lọc</button>
-                <a class="text-action" href="/?action=monitoring">Xóa lọc</a>
+                <a class="button button--secondary button--small" href="/?action=monitoring">Xóa lọc</a>
             </div>
         </form>
 
-        <?php if ($chartData === []): ?><div class="empty-state workspace-empty">Chưa có dữ liệu sức khỏe.</div><?php else: ?>
-            <div class="health-chart-wrap"><svg id="health-chart" class="health-chart" viewBox="0 0 800 220" role="img" aria-label="Biểu đồ nhịp tim theo thời gian"></svg></div>
-            <script type="application/json" id="health-chart-data"><?= $chartJson ?: '[]' ?></script>
-        <?php endif; ?>
-        <?php if ($healthRows === []): ?><div class="empty-state workspace-empty">Không có dữ liệu sức khỏe phù hợp.</div><?php else: ?>
+        <?php if ($healthRows === []): ?><?php if ($error === null): ?><div class="empty-state workspace-empty">Không có bản ghi trong khoảng thời gian đã chọn.</div><?php endif; ?><?php else: ?>
             <div class="table-scroll"><table class="employee-table data-table">
                 <caption class="visually-hidden">Lịch sử sức khỏe</caption>
                 <thead><tr><th>Mã NV</th><th>Họ tên</th><th>Nhịp tim</th><th>SpO₂</th><th>Thời gian</th></tr></thead>
                 <tbody><?php foreach ($healthRows as $record): $employeeId = (int)$record['MaNV']; ?>
-                    <tr><td><span class="employee-code">NV<?= str_pad((string)$employeeId, 3, '0', STR_PAD_LEFT) ?></span></td><td><?= $h($record['HoTen']) ?></td><td><?= $record['NhipTim'] === null ? '--' : $h($record['NhipTim']) . ' bpm' ?></td><td><?= $record['SpO2'] === null ? '--' : $h($record['SpO2']) . ' %' ?></td><td><?= $record['ThoiGian'] === null ? '--' : $h((new DateTimeImmutable((string)$record['ThoiGian']))->format('Y-m-d H:i:s')) ?></td></tr>
+                    <tr><td data-label="Mã nhân viên"><span class="employee-code">NV<?= str_pad((string)$employeeId, 3, '0', STR_PAD_LEFT) ?></span></td><td data-label="Họ tên"><?= $h($record['HoTen']) ?></td><td data-label="Nhịp tim"><?= $record['NhipTim'] === null ? '--' : $h($record['NhipTim']) . ' bpm' ?></td><td data-label="SpO₂"><?= $record['SpO2'] === null ? '--' : $h($record['SpO2']) . ' %' ?></td><td data-label="Thời gian"><?= $record['ThoiGian'] === null ? '--' : $h((new DateTimeImmutable((string)$record['ThoiGian']))->format('d/m/Y H:i')) ?></td></tr>
                 <?php endforeach; ?></tbody>
             </table></div>
-            <?php if ($totalHealthPages > 1): ?><nav class="attendance-pagination" aria-label="Phân trang sức khỏe"><?php if ($healthPage > 1): ?><a class="text-action" href="<?= $h($healthPageUrl($healthPage - 1)) ?>">‹ Trước</a><?php endif; ?><span><?= (int)$healthPage ?> / <?= (int)$totalHealthPages ?></span><?php if ($healthPage < $totalHealthPages): ?><a class="text-action" href="<?= $h($healthPageUrl($healthPage + 1)) ?>">Sau ›</a><?php endif; ?></nav><?php endif; ?>
+            <?php if ($totalHealthPages > 1): ?><nav class="attendance-pagination" aria-label="Phân trang sức khỏe"><?php if ($healthPage > 1): ?><a class="button button--secondary button--small" href="<?= $h($healthPageUrl($healthPage - 1)) ?>">‹ Trước</a><?php endif; ?><span><?= (int)$healthPage ?> / <?= (int)$totalHealthPages ?></span><?php if ($healthPage < $totalHealthPages): ?><a class="button button--secondary button--small" href="<?= $h($healthPageUrl($healthPage + 1)) ?>">Sau ›</a><?php endif; ?></nav><?php endif; ?>
         <?php endif; ?>
     </section>
 </main>
-<script src="/public/js/health.js" defer></script>
 <?php require __DIR__ . '/../layouts/footer.php'; ?>
 

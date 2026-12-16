@@ -65,7 +65,7 @@ $h = static fn(mixed $value): string => htmlspecialchars((string)($value ?? ''),
     <?php if (isset($errors['page'])): ?><p class="field-error" role="alert"><?= $h($errors['page']) ?></p><?php endif; ?>
     <div class="workspace-filter-actions">
         <button class="button button--primary button--small" type="submit">Lọc</button>
-        <a class="text-action" href="/?action=attendance&amp;tab=scan_history">Xóa bộ lọc</a>
+        <a class="button button--secondary button--small" href="/?action=attendance&amp;tab=scan_history">Xóa bộ lọc</a>
     </div>
 </form>
 
@@ -109,16 +109,16 @@ $h = static fn(mixed $value): string => htmlspecialchars((string)($value ?? ''),
                     $evidenceDetail = implode(' · ', $detailParts);
                     ?>
                     <tr>
-                        <td><?= $h((new DateTimeImmutable((string)$row['ThoiGianQuet']))->format('d/m/Y H:i:s')) ?></td>
-                        <td>
+                        <td data-label="Thời gian"><?= $h((new DateTimeImmutable((string)$row['ThoiGianQuet']))->format('d/m/Y H:i:s')) ?></td>
+                        <td data-label="Nhân viên">
                             <?php if ($hasEmployee): ?>
                                 <span class="employee-code"><?= $h($employeeCode) ?></span> · <?= $h($personName) ?>
                             <?php else: ?>—<?php endif; ?>
                         </td>
-                        <td><?= $row['MaTB'] === null ? '—' : $h('TB' . str_pad((string)(int)$row['MaTB'], 3, '0', STR_PAD_LEFT) . (!empty($row['LoaiTB']) ? ' · ' . $row['LoaiTB'] : '')) ?></td>
-                        <td><?= $row['MaCa'] === null ? '—' : $h((string)($row['TenCa'] ?: 'Ca ' . (int)$row['MaCa'])) ?></td>
-                        <td><?= $h($reasonLabel) ?></td>
-                        <td class="evidence-cell">
+                        <td data-label="Thiết bị"><?= $row['MaTB'] === null ? '—' : $h('TB' . str_pad((string)(int)$row['MaTB'], 3, '0', STR_PAD_LEFT) . (!empty($row['LoaiTB']) ? ' · ' . $row['LoaiTB'] : '')) ?></td>
+                        <td data-label="Ca làm việc"><?= $row['MaCa'] === null ? '—' : $h((string)($row['TenCa'] ?: 'Ca ' . (int)$row['MaCa'])) ?></td>
+                        <td data-label="Lý do"><?= $h($reasonLabel) ?></td>
+                        <td class="evidence-cell" data-label="Ảnh">
                             <?php if ((int)$row['HasImage'] === 1): ?>
                                 <?php require __DIR__ . '/evidence_thumbnail.php'; ?>
                             <?php else: ?>

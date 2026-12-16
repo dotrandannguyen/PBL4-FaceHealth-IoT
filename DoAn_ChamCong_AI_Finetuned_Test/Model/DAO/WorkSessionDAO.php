@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/../Database/Database.php';
+require_once __DIR__ . '/../../Service/WorkSessionPlanner.php';
 
 final class WorkSessionDAO
 {
@@ -20,9 +21,7 @@ final class WorkSessionDAO
 
     public function mergeGapMinutes(): int
     {
-        $q=$this->db()->prepare('SELECT GiaTri FROM CauHinhChamCong WHERE MaCauHinh=:key');
-        $q->execute(['key'=>'WORK_SESSION_MERGE_GAP_MINUTES']);$v=$q->fetchColumn();
-        return $v!==false&&ctype_digit((string)$v)&& (int)$v<=1440?(int)$v:30;
+        return WorkSessionPlanner::MERGE_GAP_MINUTES;
     }
 
     public function employeeIsActive(int $id): bool

@@ -1,4 +1,33 @@
 (() => {
+
+  // Keep the normal link as a fallback if native dialogs are unavailable.
+  const quickAdd = document.getElementById('shift-quick-add');
+  if (quickAdd && typeof quickAdd.showModal === 'function') {
+    const employee = document.getElementById('shift-quick-employee-id');
+    const day = document.getElementById('shift-quick-date');
+    const employeeLabel = document.getElementById('shift-quick-employee-label');
+    const dayLabel = document.getElementById('shift-quick-date-label');
+    const choice = document.getElementById('shift-quick-choice');
+    const cancel = document.getElementById('shift-quick-cancel');
+    let opener = null;
+    document.addEventListener('click', (event) => {
+      const link = event.target instanceof Element ? event.target.closest('[data-shift-add]') : null;
+      if (!link || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      if (!employee || !day || !employeeLabel || !dayLabel || !choice || !cancel) return;
+      employee.value = link.dataset.employeeId;
+      day.value = link.dataset.workDate;
+      employeeLabel.textContent = link.dataset.employeeName;
+      dayLabel.textContent = link.dataset.workLabel;
+      choice.value = '';
+      if (!quickAdd.open) quickAdd.showModal();
+      opener = link;
+      event.preventDefault();
+      (choice.disabled ? cancel : choice).focus();
+    });
+    cancel?.addEventListener('click', () => quickAdd.close());
+    quickAdd.addEventListener('close', () => opener?.focus());
+  }
+
   const normalize = (value) => String(value || '')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')

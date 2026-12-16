@@ -4,6 +4,8 @@ declare(strict_types=1);
 /** Pure scheduling/session math; no database, camera, or application side effects. */
 final class WorkSessionPlanner
 {
+    public const MERGE_GAP_MINUTES = 30;
+
     public static function intervals(array $assignments): array
     {
         $rows = [];
@@ -40,7 +42,7 @@ final class WorkSessionPlanner
         return $rows;
     }
 
-    public static function sessions(array $assignments, int $maxGapMinutes = 30): array
+    public static function sessions(array $assignments, int $maxGapMinutes = self::MERGE_GAP_MINUTES): array
     {
         if ($maxGapMinutes < 0 || $maxGapMinutes > 1440) { throw new InvalidArgumentException('Invalid merge gap.'); }
         $intervals = self::intervals($assignments); $sessions=[];

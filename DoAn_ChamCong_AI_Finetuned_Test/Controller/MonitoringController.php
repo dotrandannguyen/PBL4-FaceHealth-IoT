@@ -15,7 +15,7 @@ final class MonitoringController
         $this->health = new HealthBO();
     }
 
-    /** Hiển thị lịch sử sức khỏe và biểu đồ nhịp tim cho Admin. */
+    /** Render the admin health history. */
     public function index(): void
     {
         AuthController::requireAdmin();
@@ -48,7 +48,7 @@ final class MonitoringController
             ? $pageSizeInput
             : 20;
         $healthPage = $this->pageNumber('health_page');
-        $employees = $healthRows = $chartData = [];
+        $employees = $healthRows = [];
         $totalHealthRows = 0;
         $error = null;
 
@@ -67,7 +67,6 @@ final class MonitoringController
                 $healthResult = $this->health->findHistory($filters, $healthPage, $pageSize);
             }
             $healthRows = $healthResult['records'];
-            $chartData = $this->health->findChartData($filters, 20);
         } catch (Throwable $exception) {
             error_log('Health page read failed: ' . $exception->getMessage());
             http_response_code(500);

@@ -15,6 +15,8 @@ import time
 import urllib.request
 import uuid
 
+from AI.pbl4_logging import configure_service_logging, log_event
+
 import cv2
 import numpy as np
 from flask import Flask, jsonify, request, Response
@@ -1205,19 +1207,25 @@ class AIRuntime:
 
     @staticmethod
     def _log_recognition_session(session_id, result, captured_frames, outcome, reason):
-        logging.getLogger("ai1.recognition").info(json.dumps({
-            "session_id": session_id,
-            "timestamp": time.time(),
-            "camera_source": os.getenv("AI1_CAMERA_SOURCE", "webcam"),
-            "captured_frames": captured_frames,
-            "best_sharpness": result.get("best_sharpness"),
-            "score": result.get("score"),
-            "threshold": result.get("threshold"),
-            "MaNV": result.get("ma_nv"),
-            "outcome": outcome,
-            "latency_ms": result.get("latency_ms"),
-            "reason": reason or result.get("retry_reason"),
-        }, ensure_ascii=False, separators=(",", ":")))
+        # Operational log is intentionally aggregate-only: no employee code,
+        # name, face score, session token, or image metadata.
+        label = "Nhận diện thành công." if outcome == "MATCH" else (
+            "Không nhận diện được danh tính." if outcome == "UNKNOWN" else
+            "Phiên nhận diện cần thử lại."
+        )
+        log_event(
+            "AI1",
+            "INFO" if outcome == "MATCH" else "WARN",
+            label,
+            event_key=f"recognition-{outcome}",
+            cooldown_seconds=15,
+        )
+        logging.getLogger("ai1.recognition").debug(
+            "Recognition session completed; outcome=%s frames=%s latency_ms=%s",
+            outcome,
+            int(captured_frames),
+            result.get("latency_ms"),
+        )
 
     def inspect_enrollment_frame(self, frame, expected_pose):
         """Validate face count and head pose for one guided-enrollment step."""
@@ -1574,7 +1582,19 @@ def capture_enrollment():
 
 
 def main():
-    runtime.initialize()
+    configure_service_logging("AI1")
+    log_event("AI1", "INFO", "Đang khởi tạo AI Fine-tuned.")
+    try:
+        runtime.initialize()
+        health = runtime.health()
+    except Exception:
+        logging.getLogger("ai1.startup").exception("AI1 initialization failed.")
+        log_event("AI1", "ERROR", "AI không khởi động được.", event_key="ai1-startup-failed", cooldown_seconds=60)
+        raise
+    if health.get("model_ready") and health.get("threshold_configuration_valid"):
+        log_event("AI1", "INFO", "AI Fine-tuned đã sẵn sàng; chế độ hiện tại là PREVIEW_ONLY.")
+    else:
+        log_event("AI1", "ERROR", "AI đã chạy nhưng cấu hình model chưa hợp lệ.")
     app.run(host="127.0.0.1", port=int(os.getenv("AI1_PORT", "5101")), debug=False, use_reloader=False, threaded=True)
 
 

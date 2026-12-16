@@ -1,5 +1,6 @@
 </div>
-<?php if ($isAdminShell): ?>
+<?php if ($isAdminShell || $isEmployeeShell): ?>
+</div>
 </div>
 <script src="/public/js/admin_shell.js?v=<?= $assetVersion('public/js/admin_shell.js') ?>" defer></script>
 <?php endif; ?>

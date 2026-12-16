@@ -46,7 +46,7 @@ final class ShiftBO extends DataBO
         return $this->dao->bulkAssign($employeeIds, $shiftId, $start->format('Y-m-d'), $end->format('Y-m-d'), $weekdays);
     }
 
-    public function copyWeek(string $sourceWeek, string $targetWeek): array
+    public function copyWeek(string $sourceWeek, string $targetWeek, bool $keepOccupiedDays = false): array
     {
         $source = $this->requireDate($sourceWeek, 'source week');
         $target = $this->requireDate($targetWeek, 'target week');
@@ -56,7 +56,9 @@ final class ShiftBO extends DataBO
         if ($source->modify('+7 days')->format('Y-m-d') !== $target->format('Y-m-d')) {
             throw new InvalidArgumentException('Tuần đích phải là tuần liền sau tuần nguồn.');
         }
-        return $this->dao->copyWeek($source->format('Y-m-d'), $target->format('Y-m-d'));
+        return $keepOccupiedDays
+            ? $this->dao->copyWeek($source->format('Y-m-d'), $target->format('Y-m-d'), true)
+            : $this->dao->copyWeek($source->format('Y-m-d'), $target->format('Y-m-d'));
     }
 
     public function updateAssignmentShift(int $assignmentId, int $shiftId): void
@@ -70,17 +72,6 @@ final class ShiftBO extends DataBO
     {
         $this->requirePositiveId($assignmentId, 'assignment');
         return $this->dao->unassignAssignment($assignmentId);
-    }
-
-    public function getWorkSessionMergeGapMinutes(): int
-    {
-        return $this->dao->getWorkSessionMergeGapMinutes();
-    }
-
-    public function saveWorkSessionMergeGapMinutes(int $minutes): void
-    {
-        if ($minutes < 0 || $minutes > 1440) throw new InvalidArgumentException('Khoảng cách gộp phải từ 0 đến 1440 phút.');
-        $this->dao->saveWorkSessionMergeGapMinutes($minutes);
     }
 
     public function createShift(string $name,string $startTime,string $endTime,string $shiftType='THUONG'):bool

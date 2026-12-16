@@ -15,17 +15,39 @@
     <?php endif; ?>
 
     <?php if ($shiftTab === 'assignments'): ?>
-    <section class="workspace-section shift-assignment-form" aria-label="Phân ca nhân viên">
+    <?php
+    $weekStart ??= (new DateTimeImmutable($selectedDate))->modify('monday this week');
+    $copyPreview ??= null;
+    $scheduleUrl = static fn(string $day, array $extra = []): string => htmlspecialchars('/?' . http_build_query(['action' => 'shifts', 'tab' => 'assignments', 'date' => $day] + $extra), ENT_QUOTES, 'UTF-8');
+    $weekLast = $weekStart->modify('+6 days');
+    ?>
+    <section class="workspace-section shift-plan-date" aria-label="Ngày đang phân ca">
+        <div class="shift-week-toolbar">
+            <div class="shift-week-nav" aria-label="Chuyển lịch tuần">
+                <a class="button button--secondary" aria-label="Tuần trước" href="<?= $scheduleUrl($weekStart->modify('-7 days')->format('Y-m-d')) ?>">‹</a>
+                <strong><?= $weekStart->format('d/m') ?> – <?= $weekLast->format('d/m/Y') ?></strong>
+                <a class="button button--secondary" aria-label="Tuần sau" href="<?= $scheduleUrl($weekStart->modify('+7 days')->format('Y-m-d')) ?>">›</a>
+            </div>
+        <form class="shift-plan-date-form" method="get" action="/">
+            <input type="hidden" name="action" value="shifts">
+            <input type="hidden" name="tab" value="assignments">
+            <label class="visually-hidden" for="assignment-date">Ngày làm việc</label>
+            <input id="assignment-date" type="date" name="date" value="<?= htmlspecialchars($selectedDate, ENT_QUOTES, 'UTF-8') ?>" required>
+            <button class="button button--secondary" type="submit">Xem ngày</button>
+        </form>
+        <a class="button button--primary" href="<?= $scheduleUrl($selectedDate, ['add' => '1']) ?>#shift-editor">+ Phân ca</a>
+        </div>
+    </section>
+    <?php if ($editingAssignmentId !== null || isset($_GET['add']) || isset($_GET['employee']) || $errors !== [] || (string)($formValues['MaNV'] ?? '') !== ''): ?>
+    <section id="shift-editor" class="workspace-section shift-assignment-form" aria-label="Phân ca nhân viên">
+        <h2 class="shift-plan-form-title"><?= $editingAssignmentId === null ? 'Phân ca' : 'Đổi ca' ?> · <?= (new DateTimeImmutable($selectedDate))->format('d/m/Y') ?></h2>
         <form class="employee-form" method="post" action="/?action=assign_shift">
             <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
             <input type="hidden" name="return_tab" value="assignments">
             <?php if ($editingAssignmentId !== null): ?><input type="hidden" name="MaPhanCa" value="<?= (int)$editingAssignmentId ?>"><?php endif; ?>
-            <div class="filter-grid">
-                <div class="form-field">
-                    <label for="assignment-work-date">Ngày làm việc *</label>
-                    <input id="assignment-work-date" type="date" name="NgayLamViec" value="<?= htmlspecialchars((string)($formValues['NgayLamViec'] ?? $selectedDate), ENT_QUOTES, 'UTF-8') ?>" required <?= $editingAssignmentId !== null ? 'readonly' : '' ?> aria-invalid="<?= isset($errors['NgayLamViec']) ? 'true' : 'false' ?>">
-                    <?php if (isset($errors['NgayLamViec'])): ?><p class="field-error" role="alert"><?= htmlspecialchars($errors['NgayLamViec'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></p><?php endif; ?>
-                </div>
+            <input type="hidden" name="NgayLamViec" value="<?= htmlspecialchars($selectedDate, ENT_QUOTES, 'UTF-8') ?>">
+            <?php if (isset($errors['NgayLamViec'])): ?><p class="field-error" role="alert"><?= htmlspecialchars($errors['NgayLamViec'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></p><?php endif; ?>
+            <div class="filter-grid shift-plan-assignment-fields">
                 <div class="form-field">
                     <label for="shift-employee-search">Nhân viên *</label>
                     <?php
@@ -57,7 +79,7 @@
                     <?php if (isset($errors['MaNV'])): ?><p class="field-error"><?= htmlspecialchars($errors['MaNV'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></p><?php endif; ?>
                 </div>
                 <div class="form-field">
-                    <label for="shift-id">Ca làm việc</label>
+                    <label for="shift-id">Ca làm việc *</label>
                     <select id="shift-id" name="MaCa" required aria-invalid="<?= isset($errors['MaCa']) ? 'true' : 'false' ?>">
                         <option value="">Chọn ca</option>
                         <?php
@@ -87,16 +109,26 @@
                     </select>
                     <?php if (isset($errors['MaCa'])): ?><p class="field-error"><?= htmlspecialchars($errors['MaCa'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></p><?php endif; ?>
                 </div>
-            </div>
-            <div class="form-actions">
+                <div class="form-actions shift-plan-save">
                 <button class="button button--primary" type="submit"><?= $editingAssignmentId === null ? 'Lưu phân ca' : 'Lưu thay đổi' ?></button>
-                <?php if ($editingAssignmentId !== null): ?><a class="text-action" href="/?action=shifts&amp;tab=assignments&amp;date=<?= rawurlencode($selectedDate) ?>">Hủy đổi ca</a><?php endif; ?>
+                <?php if ($editingAssignmentId !== null): ?><a class="button button--secondary button--small" href="/?action=shifts&amp;tab=assignments&amp;date=<?= rawurlencode($selectedDate) ?>">Hủy đổi ca</a><?php endif; ?>
+                </div>
             </div>
         </form>
+        <?php if ($editingAssignmentId !== null): ?>
+            <form method="post" action="/?action=unassign_shift" class="shift-editor-unassign" onsubmit="return confirm('Hủy phân ca này?')">
+                <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
+                <input type="hidden" name="return_tab" value="assignments">
+                <input type="hidden" name="return_date" value="<?= htmlspecialchars($selectedDate, ENT_QUOTES, 'UTF-8') ?>">
+                <input type="hidden" name="MaPhanCa" value="<?= (int)$editingAssignmentId ?>">
+                <button class="button button--secondary button--small button--danger-text" type="submit">Hủy phân ca</button>
+            </form>
+        <?php endif; ?>
     </section>
 
+    <?php endif; ?>
     <section class="workspace-section shift-batch-tools" aria-label="Phân ca hàng loạt và sao chép lịch">
-        <details class="shift-batch-details"<?= $showBulkForm ? ' open' : '' ?>>
+        <details class="shift-batch-details" name="shift-plan-tools"<?= $showBulkForm ? ' open' : '' ?>>
             <summary class="button button--secondary">Phân ca hàng loạt</summary>
             <form class="employee-form shift-bulk-form" method="post" action="/?action=bulk_assign_shift">
                 <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
@@ -107,7 +139,7 @@
                     <div class="shift-employee-picker__toolbar">
                         <div class="form-field shift-employee-picker__search">
                             <label for="bulk-employee-search">Tìm theo mã hoặc tên</label>
-                            <input id="bulk-employee-search" type="search" placeholder="Tìm theo mã hoặc tên nhân viên" autocomplete="off" aria-controls="bulk-employee-options">
+                            <input id="bulk-employee-search" type="search" placeholder="Ví dụ: NV022 hoặc Nguyễn" autocomplete="off" aria-controls="bulk-employee-options">
                         </div>
                         <div class="shift-employee-picker__actions">
                             <button class="button button--secondary button--small" type="button" id="bulk-select-filtered">Chọn tất cả kết quả</button>
@@ -159,8 +191,8 @@
             </form>
         </details>
 
-        <details class="shift-batch-details">
-            <summary class="button button--secondary">Copy tuần trước</summary>
+        <details class="shift-batch-details" id="shift-copy" name="shift-plan-tools"<?= is_array($copyPreview) ? ' open' : '' ?>>
+            <summary class="button button--secondary">Sao chép lịch tuần</summary>
             <form class="employee-form shift-copy-week-form" method="post" action="/?action=copy_week_shifts">
                 <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
                 <input type="hidden" name="return_tab" value="assignments">
@@ -168,27 +200,82 @@
                 <div class="filter-grid">
                     <div class="form-field">
                         <label for="source-week">Tuần nguồn, bắt đầu thứ Hai *</label>
-                        <input id="source-week" type="date" name="TuanNguon" value="<?= htmlspecialchars($currentWeekStart, ENT_QUOTES, 'UTF-8') ?>" required>
+                        <input id="source-week" type="date" name="TuanNguon" value="<?= htmlspecialchars($copyPreview['source'] ?? $currentWeekStart, ENT_QUOTES, 'UTF-8') ?>" required>
                     </div>
                     <div class="form-field">
                         <label for="target-week">Tuần đích, bắt đầu thứ Hai *</label>
-                        <input id="target-week" type="date" name="TuanDich" value="<?= htmlspecialchars($nextWeekStart, ENT_QUOTES, 'UTF-8') ?>" required>
+                        <input id="target-week" type="date" name="TuanDich" value="<?= htmlspecialchars($copyPreview['target'] ?? $nextWeekStart, ENT_QUOTES, 'UTF-8') ?>" required>
                     </div>
                 </div>
-                <p class="field-hint">Lịch trong tuần nguồn sẽ được chép sang cùng thứ của tuần kế tiếp.</p>
-                <div class="form-actions"><button class="button button--primary" type="submit">Sao chép lịch tuần</button></div>
+                <div class="form-actions"><button class="button button--secondary" type="submit" name="copy_mode" value="preview">Xem trước</button></div>
             </form>
+            <?php if (is_array($copyPreview)): ?>
+                <div class="shift-copy-preview" aria-label="Xem trước sao chép lịch">
+                    <strong><?= (int)$copyPreview['rows'] - count($copyPreview['skipped']) ?> ca dự kiến thêm · <?= count($copyPreview['skipped']) ?> ca sẽ bỏ qua vì ngày đích đã có lịch</strong>
+                    <?php if ($copyPreview['skipped'] !== []): ?>
+                        <ul>
+                        <?php foreach ($copyPreview['skipped'] as $skip): ?>
+                            <li><?= (new DateTimeImmutable($skip['date']))->format('d/m') ?> · <?= htmlspecialchars((string)$skip['employee'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?> · <?= htmlspecialchars((string)$skip['shift'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></li>
+                        <?php endforeach; ?>
+                        </ul>
+                    <?php endif; ?>
+                    <?php if ((int)$copyPreview['rows'] > count($copyPreview['skipped'])): ?>
+                        <form class="employee-form" method="post" action="/?action=copy_week_shifts">
+                            <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
+                            <input type="hidden" name="return_tab" value="assignments">
+                            <input type="hidden" name="return_date" value="<?= htmlspecialchars($copyPreview['target'], ENT_QUOTES, 'UTF-8') ?>">
+                            <input type="hidden" name="TuanNguon" value="<?= htmlspecialchars($copyPreview['source'], ENT_QUOTES, 'UTF-8') ?>">
+                            <input type="hidden" name="TuanDich" value="<?= htmlspecialchars($copyPreview['target'], ENT_QUOTES, 'UTF-8') ?>">
+                            <input type="hidden" name="copy_preview_token" value="<?= htmlspecialchars($copyPreview['token'], ENT_QUOTES, 'UTF-8') ?>">
+                            <button class="button button--primary" type="submit" name="copy_mode" value="confirm">Xác nhận sao chép</button>
+                        </form>
+                    <?php endif; ?>
+                </div>
+            <?php endif; ?>
         </details>
     </section>
 
-    <section class="workspace-section" aria-label="Danh sách phân ca">
-            <form class="workspace-toolbar shift-date-toolbar" method="get" action="/">
-                <input type="hidden" name="action" value="shifts">
-                <input type="hidden" name="tab" value="assignments">
-                <strong><?= count($assignments) ?> phân ca</strong>
-                <label for="assignment-date">Ngày<input id="assignment-date" type="date" name="date" value="<?= htmlspecialchars($selectedDate, ENT_QUOTES, 'UTF-8') ?>" required></label>
-                <button class="button button--secondary button--small" type="submit">Xem</button>
-            </form>
+    <?php require __DIR__ . '/week.php'; ?>
+    <dialog id="shift-quick-add" class="shift-quick-dialog" aria-labelledby="shift-quick-title">
+        <div class="shift-quick-heading">
+            <h2 id="shift-quick-title">Phân ca</h2>
+            <p><strong id="shift-quick-employee-label"></strong> · <span id="shift-quick-date-label"></span></p>
+        </div>
+        <form class="employee-form" method="post" action="/?action=assign_shift">
+            <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
+            <input type="hidden" name="return_tab" value="assignments">
+            <input type="hidden" name="MaNV" id="shift-quick-employee-id">
+            <input type="hidden" name="NgayLamViec" id="shift-quick-date">
+            <div class="form-field">
+                <label for="shift-quick-choice">Ca làm việc</label>
+                <select name="MaCa" id="shift-quick-choice" required<?= $availableShifts === [] ? ' disabled' : '' ?>>
+                    <option value="">Chọn ca làm việc</option>
+                    <?php foreach ($availableShifts as $shift): ?>
+                        <option value="<?= (int)$shift['MaCa'] ?>"><?= htmlspecialchars((string)$shift['TenCa'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>
+                        (<?= htmlspecialchars(substr((string)$shift['GioBatDau'], 0, 5), ENT_QUOTES, 'UTF-8') ?>–<?= htmlspecialchars(substr((string)$shift['GioKetThuc'], 0, 5), ENT_QUOTES, 'UTF-8') ?>)</option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <?php if ($availableShifts === []): ?><p>Chưa có ca để chọn. <a href="/?action=shifts&amp;tab=shifts">Mở danh mục ca làm việc</a>.</p><?php endif; ?>
+            <div class="form-actions">
+                <button class="button button--secondary" type="button" id="shift-quick-cancel">Đóng</button>
+                <button class="button button--primary" type="submit"<?= $availableShifts === [] ? ' disabled' : '' ?>>Lưu phân ca</button>
+            </div>
+        </form>
+    </dialog>
+    <section class="workspace-section shift-mobile-roster" aria-label="Danh sách phân ca trong ngày">
+        <nav class="shift-day-tabs" aria-label="Chọn ngày trong tuần">
+            <?php foreach ($weekDays as $dayIndex => $day):
+                $key = $day->format('Y-m-d'); ?>
+                <a href="<?= $scheduleUrl($key) ?>"<?= $key === $selectedDate ? ' aria-current="date"' : '' ?>>
+                    <span><?= $dayLabels[$dayIndex] ?></span><strong><?= $day->format('d') ?></strong>
+                </a>
+            <?php endforeach; ?>
+        </nav>
+        <div class="shift-plan-list-heading">
+            <h2>Lịch phân ca</h2>
+            <span class="shift-plan-count"><?= count($assignments) ?> phân ca</span>
+        </div>
         <?php if ($error === null && $assignments === []): ?>
             <div class="empty-state">Chưa có nhân viên được phân ca trong ngày này.</div>
         <?php elseif ($assignments !== []): ?>
@@ -200,12 +287,12 @@
                     <?php foreach ($assignments as $assignment): ?>
                         <?php $id = (int)$assignment['MaNV']; ?>
                         <tr>
-                            <td><span class="employee-code">NV<?= str_pad((string)$id, 3, '0', STR_PAD_LEFT) ?></span></td>
-                            <td><?= htmlspecialchars((string)($assignment['HoTen'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></td>
-                            <td><?= htmlspecialchars((string)$assignment['TenCa'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></td>
-                            <td><?= htmlspecialchars(substr((string)$assignment['GioBatDau'], 0, 5), ENT_QUOTES, 'UTF-8') ?>–<?= htmlspecialchars(substr((string)$assignment['GioKetThuc'], 0, 5), ENT_QUOTES, 'UTF-8') ?></td>
-                            <td class="shift-actions">
-                                <a class="text-action" href="/?action=shifts&amp;tab=assignments&amp;date=<?= rawurlencode($selectedDate) ?>&amp;edit_assignment=<?= (int)$assignment['MaPhanCa'] ?>">Đổi ca</a>
+                            <td data-label="Mã nhân viên"><span class="employee-code">NV<?= str_pad((string)$id, 3, '0', STR_PAD_LEFT) ?></span></td>
+                            <td data-label="Họ tên"><?= htmlspecialchars((string)($assignment['HoTen'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></td>
+                            <td data-label="Ca làm việc"><?= htmlspecialchars((string)$assignment['TenCa'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></td>
+                            <td data-label="Thời gian"><?= htmlspecialchars(substr((string)$assignment['GioBatDau'], 0, 5), ENT_QUOTES, 'UTF-8') ?>–<?= htmlspecialchars(substr((string)$assignment['GioKetThuc'], 0, 5), ENT_QUOTES, 'UTF-8') ?></td>
+                            <td class="shift-actions" data-label="Thao tác">
+                                <a class="button button--secondary button--small" href="/?action=shifts&amp;tab=assignments&amp;date=<?= rawurlencode($selectedDate) ?>&amp;edit_assignment=<?= (int)$assignment['MaPhanCa'] ?>">Đổi ca</a>
                                 <form method="post" action="/?action=unassign_shift" class="inline-action-form">
                                     <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
                                     <input type="hidden" name="return_tab" value="assignments">
@@ -222,21 +309,6 @@
         <?php endif; ?>
     </section>
     <?php else: ?>
-
-    <section class="workspace-section" aria-label="Cấu hình gộp phiên làm việc">
-        <form class="employee-form" method="post" action="/?action=save_work_session_merge_gap">
-            <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
-            <input type="hidden" name="return_tab" value="shifts">
-            <div class="filter-grid">
-                <div class="form-field">
-                    <label for="work-session-merge-gap">Khoảng nghỉ tối đa để gộp ca (phút)</label>
-                    <input id="work-session-merge-gap" type="number" min="0" max="1440" step="1" name="WorkSessionMergeGapMinutes" value="<?= (int)$mergeGapMinutes ?>" required>
-                    <p class="field-hint">Các ca cùng ngày làm việc hoặc qua đêm, không chồng lấn và cách nhau tối đa khoảng này sẽ được tính trong cùng một phiên.</p>
-                </div>
-            </div>
-            <div class="form-actions"><button class="button button--secondary" type="submit">Lưu cấu hình phiên</button></div>
-        </form>
-    </section>
 
     <section class="workspace-section" aria-label="Danh mục ca làm việc">
         <div class="workspace-toolbar shift-catalog-toolbar">
@@ -284,7 +356,7 @@
                     </div>
                     <div class="form-actions">
                         <button class="button button--primary" type="submit">Lưu thay đổi</button>
-                        <a class="text-action" href="/?action=shifts&amp;tab=shifts&amp;date=<?= rawurlencode($selectedDate) ?>">Hủy</a>
+                        <a class="button button--secondary button--small" href="/?action=shifts&amp;tab=shifts&amp;date=<?= rawurlencode($selectedDate) ?>">Hủy</a>
                     </div>
                 </form>
             </div>
@@ -337,15 +409,15 @@
                         $hasUsage = (int)$shift['SoPhanCa'] > 0 || (int)$shift['SoChamCong'] > 0;
                         ?>
                         <tr>
-                            <td>CA<?= str_pad((string)$shiftId, 3, '0', STR_PAD_LEFT) ?></td>
-                            <td><?= htmlspecialchars((string)$shift['TenCa'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></td>
-                            <td><?= ($shift['LoaiCa'] ?? 'THUONG') === 'TANG_CA' ? 'Tăng ca' : 'Ca thường' ?></td>
-                            <td><?= htmlspecialchars(substr((string)$shift['GioBatDau'], 0, 5), ENT_QUOTES, 'UTF-8') ?></td>
-                            <td><?= htmlspecialchars(substr((string)$shift['GioKetThuc'], 0, 5), ENT_QUOTES, 'UTF-8') ?></td>
-                            <td><?= (int)$shift['TrangThai'] === 1 ? 'Đang sử dụng' : 'Ngừng sử dụng' ?></td>
-                            <td><?= (int)$shift['SoPhanCa'] ?> phân ca · <?= (int)$shift['SoChamCong'] ?> lượt chấm công</td>
-                            <td class="shift-actions">
-                                <a class="text-action" href="/?action=shifts&amp;tab=shifts&amp;date=<?= rawurlencode($selectedDate) ?>&amp;edit_shift=<?= $shiftId ?>">Sửa</a>
+                            <td data-label="Mã ca">CA<?= str_pad((string)$shiftId, 3, '0', STR_PAD_LEFT) ?></td>
+                            <td data-label="Tên ca"><?= htmlspecialchars((string)$shift['TenCa'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></td>
+                            <td data-label="Loại ca"><?= ($shift['LoaiCa'] ?? 'THUONG') === 'TANG_CA' ? 'Tăng ca' : 'Ca thường' ?></td>
+                            <td data-label="Bắt đầu"><?= htmlspecialchars(substr((string)$shift['GioBatDau'], 0, 5), ENT_QUOTES, 'UTF-8') ?></td>
+                            <td data-label="Kết thúc"><?= htmlspecialchars(substr((string)$shift['GioKetThuc'], 0, 5), ENT_QUOTES, 'UTF-8') ?></td>
+                            <td data-label="Trạng thái"><?= (int)$shift['TrangThai'] === 1 ? 'Đang sử dụng' : 'Ngừng sử dụng' ?></td>
+                            <td data-label="Đang được dùng"><?= (int)$shift['SoPhanCa'] ?> phân ca · <?= (int)$shift['SoChamCong'] ?> lượt chấm công</td>
+                            <td class="shift-actions" data-label="Thao tác">
+                                <a class="button button--secondary button--small" href="/?action=shifts&amp;tab=shifts&amp;date=<?= rawurlencode($selectedDate) ?>&amp;edit_shift=<?= $shiftId ?>">Sửa</a>
                                 <?php if (!$hasUsage): ?>
                                     <form method="post" action="/?action=delete_shift" class="inline-action-form" onsubmit="return confirm('Bạn có chắc muốn xóa ca này?')">
                                         <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">

@@ -7,8 +7,9 @@
     const feedStatus = root.querySelector('[data-live-feed-status]');
     const rows = root.querySelector('[data-live-attendance-rows]');
 
-    const addCell = (row, value) => {
+    const addCell = (row, value, label) => {
         const cell = document.createElement('td');
+        cell.dataset.label = label;
         cell.textContent = value;
         row.append(cell);
         return cell;
@@ -28,19 +29,20 @@
         items.forEach((item) => {
             const row = document.createElement('tr');
             const id = Number.parseInt(item.MaNV, 10);
-            addCell(row, Number.isFinite(id) ? `NV${String(id).padStart(3, '0')}` : '—');
-            addCell(row, String(item.HoTen ?? ''));
+            addCell(row, Number.isFinite(id) ? `NV${String(id).padStart(3, '0')}` : '—', 'Mã nhân viên');
+            addCell(row, String(item.HoTen ?? ''), 'Họ tên');
 
             const eventCell = document.createElement('td');
             const tag = document.createElement('span');
             const isOut = item.PunchType === 'OUT';
             tag.className = `live-punch-tag ${isOut ? 'live-punch-tag--out' : 'live-punch-tag--in'}`;
-            tag.textContent = isOut ? 'Check-out' : 'Check-in';
+            tag.textContent = isOut ? 'Ra' : 'Vào';
+            eventCell.dataset.label = 'Lượt';
             eventCell.append(tag);
             row.append(eventCell);
 
-            addCell(row, String(item.TenCa ?? '—'));
-            addCell(row, String(item.EventTime ?? '—'));
+            addCell(row, String(item.TenCa ?? '—'), 'Ca làm việc');
+            addCell(row, String(item.EventTime ?? '—'), 'Thời gian');
             rows.append(row);
         });
     };

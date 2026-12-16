@@ -19,8 +19,7 @@
         <div class="terminal-title">
             <span class="terminal-mark" aria-hidden="true"></span>
             <div>
-                <p>HỆ THỐNG</p>
-                <h1>CHẤM CÔNG</h1>
+                <h1>Chấm công</h1>
             </div>
         </div>
         <div class="terminal-clock-block">
@@ -34,18 +33,37 @@
     </header>
 
     <main class="terminal-main">
-        <section class="terminal-camera-section" aria-label="Camera chấm công">
-            <section class="terminal-enrollment-banner" data-terminal-enrollment hidden aria-live="polite">
-                <div class="terminal-enrollment-copy">
-                    <span class="terminal-enrollment-step" data-terminal-enrollment-step>Góc 1/5 · Nhìn thẳng</span>
-                    <p class="terminal-enrollment-instruction" data-terminal-enrollment-message>Hãy nhìn vào camera.</p>
+        <div class="terminal-stage">
+            <section class="terminal-camera-section" aria-label="Camera chấm công">
+                <section class="terminal-enrollment-banner" data-terminal-enrollment hidden aria-live="polite">
+                    <div class="terminal-enrollment-copy">
+                        <span class="terminal-enrollment-step" data-terminal-enrollment-step>Góc 1/5 · Nhìn thẳng</span>
+                        <p class="terminal-enrollment-instruction" data-terminal-enrollment-message>Hãy nhìn vào camera.</p>
+                    </div>
+                    <strong class="terminal-enrollment-progress" data-terminal-enrollment-progress>0/5</strong>
+                </section>
+                <div class="terminal-camera" data-terminal-camera-wrap>
+                    <img data-terminal-camera alt="Hình ảnh trực tiếp từ camera chấm công" hidden>
+                    <canvas data-terminal-result-frame aria-label="Khung hình nhận diện gần nhất" hidden></canvas>
+                    <svg data-terminal-scan-ring class="terminal-scan-ring" aria-hidden="true" hidden></svg>
+                    <div class="terminal-camera-empty" data-terminal-camera-empty>
+                        <?php if ($deviceError !== null): ?>
+                            <?= htmlspecialchars($deviceError, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>
+                        <?php else: ?>
+                            Đang kết nối camera…
+                        <?php endif; ?>
+                    </div>
                 </div>
-                <strong class="terminal-enrollment-progress" data-terminal-enrollment-progress>0/5</strong>
             </section>
-            <div class="terminal-camera" data-terminal-camera-wrap>
-                <img data-terminal-camera alt="Hình ảnh trực tiếp từ camera chấm công" hidden>
-                <canvas data-terminal-result-frame aria-label="Khung hình nhận diện gần nhất" hidden></canvas>
-                <svg data-terminal-scan-ring class="terminal-scan-ring" aria-hidden="true" hidden></svg>
+            <aside class="terminal-side-panel" aria-label="Trạng thái chấm công">
+                <div class="terminal-side-panel-content">
+                    <span class="terminal-panel-kicker">Trạng thái</span>
+                    <p class="terminal-status" data-terminal-status data-state="<?= $deviceError === null ? 'idle' : 'offline' ?>" role="status" aria-live="polite">
+                        <?= htmlspecialchars($deviceError === null ? 'Đang kết nối với camera…' : 'Màn hình chấm công chưa sẵn sàng.', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>
+                    </p>
+                    <p class="terminal-result" data-terminal-result hidden></p>
+                    <p class="terminal-hint" data-terminal-hint hidden><?= !empty($autoPilot) ? 'Đứng trước camera, nhìn thẳng.' : 'Đứng trước camera để bắt đầu nhận diện.' ?></p>
+                </div>
                 <section class="terminal-result-overlay" data-terminal-result-overlay aria-live="assertive" hidden>
                     <div class="terminal-result-card" data-state="idle">
                         <p class="terminal-result-title" data-terminal-result-title></p>
@@ -53,24 +71,9 @@
                         <p class="terminal-result-message" data-terminal-result-message hidden></p>
                     </div>
                 </section>
-                <div class="terminal-camera-empty" data-terminal-camera-empty>
-                    <?php if ($deviceError !== null): ?>
-                        <?= htmlspecialchars($deviceError, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>
-                    <?php else: ?>
-                        Đang kết nối camera...
-                    <?php endif; ?>
-                </div>
-            </div>
-        </section>
+            </aside>
+        </div>
     </main>
-
-    <footer class="terminal-footer">
-        <p class="terminal-status" data-terminal-status data-state="<?= $deviceError === null ? 'idle' : 'offline' ?>" role="status" aria-live="polite">
-            <?= htmlspecialchars($deviceError === null ? 'Vui lòng nhìn vào camera.' : 'Màn hình chấm công chưa sẵn sàng.', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>
-        </p>
-        <p class="terminal-result" data-terminal-result hidden></p>
-        <p class="terminal-hint" data-terminal-hint <?= $deviceError === null ? '' : 'hidden' ?>><?= !empty($autoPilot) ? 'Đang tự động nhận diện khi có khuôn mặt.' : 'Chấm công tự động chưa được bật trên thiết bị này.' ?></p>
-    </footer>
 </div>
 <script src="/public/js/enrollment_ui_helpers.js?v=<?= (int)filemtime(__DIR__ . '/../../public/js/enrollment_ui_helpers.js') ?>" defer></script>
 <script src="/public/js/face_pose_guidance.js?v=<?= (int)filemtime(__DIR__ . '/../../public/js/face_pose_guidance.js') ?>" defer></script>

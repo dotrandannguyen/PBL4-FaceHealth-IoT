@@ -117,8 +117,8 @@ assertDuplicateCheck(
 
 $noThreshold = $unconfigured->evaluate(22, $samples, duplicateRows(1, 0.0));
 assertDuplicateCheck($noThreshold['status'] === 'SUSPECTED_DUPLICATE', 'The known same-person score must be hard-blocked even without Admin confirmation override.');
-assertDuplicateCheck($noThreshold['code'] === 'OBSERVED_DUPLICATE_HARD_BLOCK', 'The block must use the separate observed Fine-tuned duplicate guard.');
-assertDuplicateCheck($noThreshold['threshold'] === 0.68905, 'The guard must use the lower bound of the displayed known duplicate score.');
+assertDuplicateCheck($noThreshold['code'] === 'EXPERIMENTAL_DUPLICATE_HARD_BLOCK', 'The block must use the experimental Fine-tuned duplicate guard.');
+assertDuplicateCheck($noThreshold['threshold'] === 0.5297914417241079, 'The guard must use the exact threshold locked before Test.');
 assertDuplicateCheck(!FaceDuplicateChecker::isAdminReviewRequired($noThreshold), 'A hard-blocked duplicate must never be Admin-overridable.');
 assertDuplicateCheck(!FaceDuplicateChecker::reviewMatches([
     'reason' => 'THRESHOLD_NOT_CALIBRATED', 'candidate_id' => 1, 'similarity' => 1.0,
@@ -131,6 +131,13 @@ $observedBoundary = $unconfigured->evaluate(
 );
 assertDuplicateCheck($observedBoundary['status'] === 'SUSPECTED_DUPLICATE', 'The reported cosine 0.6891 must be blocked.');
 assertDuplicateCheck(abs($observedBoundary['similarity'] - 0.6891) < 1e-6, 'The boundary test must reproduce the reported cosine.');
+
+$aboveTrial = $unconfigured->evaluate(22, $samples, duplicateRows(1, acos(0.52980)));
+$belowTrial = $unconfigured->evaluate(22, $samples, duplicateRows(1, acos(0.52978)));
+assertDuplicateCheck($aboveTrial['status'] === 'SUSPECTED_DUPLICATE', 'A score just above the trial threshold must be blocked.');
+assertDuplicateCheck(($aboveTrial['threshold_calibrated'] ?? null) === false, 'A synthetic trial must not mark the threshold production validated.');
+assertDuplicateCheck(!FaceDuplicateChecker::isDemoBypassableUnavailable($aboveTrial), 'The hard block cannot be bypassed.');
+assertDuplicateCheck($belowTrial['status'] === 'REVIEW_REQUIRED', 'A score just below the trial threshold still needs Admin review.');
 
 $differentFace = $unconfigured->evaluate(
     22,

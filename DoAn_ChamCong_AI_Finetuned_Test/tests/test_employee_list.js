@@ -20,9 +20,9 @@ const elements = {
     '#employee-page-summary': control(),
 };
 const rows = [
-    { dataset: { status: 'active', search: 'EMP-101 2 Employee One' }, hidden: false },
-    { dataset: { status: 'active', search: 'EMP-102 3 Employee Two' }, hidden: false },
-    { dataset: { status: 'inactive', search: 'EMP-103 4 Employee Three' }, hidden: false },
+    { dataset: { status: 'active', search: 'NV002 2 Nguyễn An' }, hidden: false },
+    { dataset: { status: 'active', search: 'NV003 3 Trần Bình' }, hidden: false },
+    { dataset: { status: 'inactive', search: 'NV004 4 Lê Cường' }, hidden: false },
 ];
 const document = {
     querySelector: (selector) => elements[selector],
@@ -42,7 +42,7 @@ assert.deepEqual(rows.map((row) => row.hidden), [true, false, true]);
 assert.equal(elements['#employee-page-next'].disabled, true);
 elements['#employee-status-filter'].value = 'all';
 elements['#employee-status-filter'].fire('change');
-elements['#employee-search'].value = 'Employee Three';
+elements['#employee-search'].value = 'Cuong';
 elements['#employee-search'].fire('input');
 assert.deepEqual(rows.map((row) => row.hidden), [true, true, false]);
 assert.equal(elements['#visible-count'].textContent, '1');

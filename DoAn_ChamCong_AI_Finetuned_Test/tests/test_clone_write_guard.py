@@ -3,10 +3,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 def test_operational_writes_are_durable_and_kiosk_uses_server_validated_sessions():
-    env = (ROOT / ".env.example").read_text(encoding="utf-8-sig")
+    env = (ROOT / ".env").read_text(encoding="utf-8-sig")
     values = {line.partition("=")[0]: line.partition("=")[2] for line in env.splitlines() if "=" in line}
     assert values.get("APP_DB_WRITES_ENABLED") == "1"
-    assert values.get("KIOSK_AUTO_PILOT_ENABLED") == "0"
+    assert values.get("KIOSK_AUTO_PILOT_ENABLED") == "1"
     assert "CLONE_TEST_DB_WRITES_ENABLED" not in values
     assert "KIOSK_ATTENDANCE_WRITES_ENABLED" not in values
     router = (ROOT / "index.php").read_text(encoding="utf-8")

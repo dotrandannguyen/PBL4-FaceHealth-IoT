@@ -93,10 +93,15 @@ final class ShiftController
             }
             $this->redirectToShifts($date);
         } catch (InvalidArgumentException $exception) {
+            $message = $exception->getMessage();
+            if ($message === 'Cần áp dụng migration nhiều ca/ngày trước khi phân ca thêm.') {
+                error_log('Shift assignment blocked: multi-shift schema is not available.');
+                $message = 'Chưa thể thêm ca thứ hai trong ngày này. Lịch hiện tại vẫn được giữ nguyên; vui lòng liên hệ người phụ trách hệ thống.';
+            }
             $this->renderPage(
                 $date,
                 ['MaNV' => (string)$employeeId, 'MaCa' => (string)$shiftId, 'NgayLamViec' => $date],
-                [], $assignmentId, [], [], null, $exception->getMessage(), 422
+                [], $assignmentId, [], [], null, $message, 422
             );
         } catch (Throwable $exception) {
             error_log('Shift assignment failed: ' . $exception->getMessage());
@@ -155,7 +160,7 @@ final class ShiftController
             'DenNgay' => $endDate,
             'ThuApDung' => $weekdays,
         ];
-        $_SESSION['shift_error'] = 'Chế độ thử nghiệm hiện đang khóa ghi dữ liệu. Các lựa chọn của bạn đã được giữ lại; vui lòng bật quyền ghi test chủ động qua launcher khi cần kiểm thử.';
+        $_SESSION['shift_error'] = 'Chưa thể lưu thay đổi lúc này. Các lựa chọn của bạn đã được giữ lại; vui lòng thử lại sau hoặc liên hệ người phụ trách hệ thống.';
 
         header('Location: /?action=shifts&tab=assignments&date=' . rawurlencode($startDate) . '&bulk=1', true, 303);
         exit;
@@ -287,7 +292,32 @@ final class ShiftController
         }
 
         try {
-            $result = $this->shifts->copyWeek($sourceWeek, $targetWeek);
+            if (($_POST['copy_mode'] ?? '') !== 'confirm') {
+                $sourceRows = $this->shifts->findAssignmentsInRange($sourceWeek, (new DateTimeImmutable($sourceWeek))->modify('+6 days')->format('Y-m-d'));
+                $targetRows = $this->shifts->findAssignmentsInRange($targetWeek, (new DateTimeImmutable($targetWeek))->modify('+6 days')->format('Y-m-d'));
+                $occupied = [];
+                foreach ($targetRows as $row) {
+                    $occupied[(int)$row['MaNV']][(string)$row['NgayLamViec']] = true;
+                }
+                $skippedRows = [];
+                foreach ($sourceRows as $row) {
+                    $date = (new DateTimeImmutable((string)$row['NgayLamViec']))->modify('+7 days')->format('Y-m-d');
+                    if (isset($occupied[(int)$row['MaNV']][$date])) {
+                        $skippedRows[] = ['date' => $date, 'employee' => $row['HoTen'], 'shift' => $row['TenCa']];
+                    }
+                }
+                $_SESSION['shift_copy_preview'] = ['source' => $sourceWeek, 'target' => $targetWeek, 'rows' => count($sourceRows), 'skipped' => $skippedRows, 'token' => bin2hex(random_bytes(16))];
+                header('Location: /?action=shifts&tab=assignments&copy=1&date=' . rawurlencode($targetWeek) . '#shift-copy', true, 303);
+                exit;
+            }
+            $preview = $_SESSION['shift_copy_preview'] ?? [];
+            unset($_SESSION['shift_copy_preview']);
+            $token = $_POST['copy_preview_token'] ?? null;
+            if (($preview['source'] ?? null) !== $sourceWeek || ($preview['target'] ?? null) !== $targetWeek
+                || !is_string($token) || !hash_equals((string)($preview['token'] ?? ''), $token)) {
+                throw new InvalidArgumentException('Hãy xem trước lịch trước khi xác nhận sao chép.');
+            }
+            $result = $this->shifts->copyWeek($sourceWeek, $targetWeek, true);
             $_SESSION['shift_success'] = $result['processed'] === 0
                 ? 'Tuần nguồn chưa có lịch phân ca.'
                 : $this->assignmentResultMessage($result);
@@ -484,27 +514,6 @@ final class ShiftController
         $this->redirectToShifts();
     }
 
-    public function saveWorkSessionMergeGap(): void
-    {
-        AuthController::requireAdmin();
-        $this->requireCsrf();
-        $minutes = filter_var($_POST['WorkSessionMergeGapMinutes'] ?? null, FILTER_VALIDATE_INT);
-        if (!is_int($minutes) || $minutes < 0 || $minutes > 1440) {
-            $_SESSION['shift_error'] = 'Khoảng cách gộp phải là số phút từ 0 đến 1440.';
-            $this->redirectToShifts();
-        }
-        try {
-            $this->shifts->saveWorkSessionMergeGapMinutes($minutes);
-            $_SESSION['shift_success'] = 'Đã lưu khoảng cách gộp phiên ' . $minutes . ' phút.';
-        } catch (Throwable $exception) {
-            error_log('Work-session merge-gap update failed: ' . $exception->getMessage());
-            $_SESSION['shift_error'] = $exception instanceof RuntimeException
-                ? $exception->getMessage()
-                : 'Không thể lưu cấu hình gộp phiên.';
-        }
-        $this->redirectToShifts();
-    }
-
     private function renderPage(
         ?string $date = null,
         array $formValues = [],
@@ -561,7 +570,6 @@ final class ShiftController
             $employees = $this->shifts->findEmployees();
             $availableShifts = $this->shifts->findActive();
             $allShifts = $this->shifts->findAll();
-            $mergeGapMinutes = $this->shifts->getWorkSessionMergeGapMinutes();
 
             if ($editingAssignmentId !== null) {
                 $assignment = $this->shifts->findAssignmentById($editingAssignmentId);
@@ -596,22 +604,33 @@ final class ShiftController
                 }
             }
 
-            $assignments = $this->shifts->findAssignmentsByDate($selectedDate);
+            $weekStart = (new DateTimeImmutable($selectedDate))->modify('monday this week');
+            $weekAssignments = $this->shifts->findAssignmentsInRange($weekStart->format('Y-m-d'), $weekStart->modify('+6 days')->format('Y-m-d'));
+            $assignments = array_values(array_filter($weekAssignments, static fn(array $row): bool => (string)$row['NgayLamViec'] === $selectedDate));
+            if ($editingAssignmentId === null && $formValues['MaNV'] === '') {
+                $requestedEmployee = filter_var($_GET['employee'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+                foreach ($employees as $employee) {
+                    if ((int)$employee['MaNV'] === $requestedEmployee) {
+                        $formValues['MaNV'] = (string)$requestedEmployee;
+                        break;
+                    }
+                }
+            }
         } catch (Throwable $exception) {
             error_log('Shift page read failed: ' . $exception->getMessage());
             http_response_code(500);
-            $employees = $availableShifts = $allShifts = $assignments = [];
-            $mergeGapMinutes = 30;
+            $employees = $availableShifts = $allShifts = $assignments = $weekAssignments = [];
             $error = 'Không thể tải dữ liệu ca làm việc. Vui lòng kiểm tra kết nối cơ sở dữ liệu.';
         }
 
         if ($responseStatus !== null) {
             http_response_code($responseStatus);
         }
-        $mergeGapMinutes = $mergeGapMinutes ?? 30;
         $csrfToken = CsrfToken::token();
-        $currentWeekStart = (new DateTimeImmutable($today))->modify('monday this week')->format('Y-m-d');
-        $nextWeekStart = (new DateTimeImmutable($currentWeekStart))->modify('+7 days')->format('Y-m-d');
+        $weekStart = (new DateTimeImmutable($selectedDate))->modify('monday this week');
+        $currentWeekStart = $weekStart->modify('-7 days')->format('Y-m-d');
+        $nextWeekStart = $weekStart->format('Y-m-d');
+        $copyPreview = isset($_GET['copy']) ? ($_SESSION['shift_copy_preview'] ?? null) : null;
         $bulkEndDate = (new DateTimeImmutable($selectedDate))->modify('+6 days')->format('Y-m-d');
         $defaultWeekdays = [1, 2, 3, 4, 5];
         $activeTab = trim((string)($_GET['tab'] ?? $_POST['return_tab'] ?? 'assignments'));

@@ -132,24 +132,9 @@
     };
 
     const duplicateUnavailableReason = (reason) => ({
-        THRESHOLD_NOT_CALIBRATED: 'chưa có ngưỡng chống trùng được hiệu chuẩn cho model Fine-tuned.',
-        THRESHOLD_MISSING: 'chưa có ngưỡng chống trùng được hiệu chuẩn cho model Fine-tuned.',
-        THRESHOLD_INVALID: 'ngưỡng chống trùng không hợp lệ.',
-        THRESHOLD_NOT_VALIDATED: 'ngưỡng chống trùng chưa được xác nhận.',
-        MODEL_MISMATCH: 'cấu hình chống trùng chưa khớp model Fine-tuned.',
-        AGGREGATION_MISMATCH: 'cấu hình so sánh mẫu chống trùng không khớp.',
-        CALIBRATION_REPORT_MISSING: 'chưa có báo cáo hiệu chuẩn chống trùng cho model Fine-tuned.',
-        CALIBRATION_REPORT_INVALID: 'báo cáo hiệu chuẩn chống trùng không hợp lệ.',
-        CALIBRATION_CONFIG_MISMATCH: 'cấu hình hiệu chuẩn chống trùng không khớp.',
-        CALIBRATION_TARGETS_NOT_MET: 'hiệu chuẩn chống trùng chưa đạt mục tiêu an toàn.',
-        CALIBRATION_DATA_INSUFFICIENT: 'chưa đủ dữ liệu để hiệu chuẩn chống trùng.',
-        INCOMPLETE_GALLERY: 'gallery có nhân viên chưa đủ 5 mẫu để đối chiếu.',
-        GALLERY_UNAVAILABLE: 'gallery Fine-tuned hiện chưa thể đối chiếu.',
-        GALLERY_ENROLLMENT_LOCK_UNAVAILABLE: 'không thể khóa gallery trong lúc kiểm tra trùng.',
-        INVALID_OR_UNREADABLE_EMBEDDING: 'có embedding không hợp lệ hoặc không đọc được.',
-        INVALID_GALLERY_DIMENSION: 'gallery có vector không đúng 512 chiều.',
-        INVALID_GALLERY_IDENTITY: 'gallery có mã nhân viên không hợp lệ.',
-    }[reason] || '');
+        INCOMPLETE_GALLERY: 'Danh sách khuôn mặt hiện chưa đủ dữ liệu để đối chiếu.',
+        GALLERY_UNAVAILABLE: 'Không thể tải dữ liệu khuôn mặt để so sánh.',
+    }[reason] || 'Chưa thể kiểm tra trùng khuôn mặt an toàn.');
 
     const canSaveCurrentBatch = () => captured === poses.length && (
         duplicateCheckStatus === 'CLEAR'
@@ -167,7 +152,7 @@
 
         if (duplicateCheckStatus === 'CLEAR') {
             setGuideState('ready');
-            feedback.textContent = 'Không phát hiện khuôn mặt trùng theo ngưỡng đã hiệu chuẩn. Có thể lưu 5 ảnh.';
+            feedback.textContent = 'Không phát hiện khuôn mặt trùng. Có thể lưu 5 ảnh.';
             completeButton.textContent = 'Lưu 5 mẫu';
             completeButton.title = feedback.textContent;
             return;
@@ -179,14 +164,10 @@
                 ? 'NV' + String(candidateId).padStart(3, '0')
                 : 'nhân viên khác';
             const candidateName = check.candidate_name ? ' · ' + check.candidate_name : '';
-            const similarity = Number(check.similarity);
-            const score = Number.isFinite(similarity) ? similarity.toFixed(4) : 'không có';
             setGuideState('warning');
-            feedback.textContent = 'AI đã so sánh 5 mẫu với gallery Fine-tuned. Mẫu gần nhất: '
-                + employeeCode + candidateName + '; cosine ' + score
-                + ' (không phải xác suất). Chưa có ngưỡng chuẩn nên AI không kết luận trùng hay không. '
-                + 'Admin hãy kiểm tra hồ sơ nhân viên đối chiếu trước khi xác nhận lưu.';
-            completeButton.textContent = 'Kiểm tra & lưu 5 mẫu';
+            feedback.textContent = 'Khuôn mặt khá giống với ' + employeeCode + candidateName
+                + '. Hãy kiểm tra hồ sơ người đó trước khi tiếp tục.';
+            completeButton.textContent = 'Kiểm tra hồ sơ & tiếp tục';
             completeButton.title = feedback.textContent;
             return;
         }
@@ -197,28 +178,25 @@
                 ? 'NV' + String(candidateId).padStart(3, '0')
                 : 'nhân viên khác';
             const candidateName = check.candidate_name ? ' · ' + check.candidate_name : '';
-            const similarity = Number(check.similarity);
-            const score = Number.isFinite(similarity) ? similarity.toFixed(4) : 'không có';
             setGuideState('fail');
             feedback.textContent = check.code === 'OBSERVED_DUPLICATE_HARD_BLOCK'
-                ? 'Khuôn mặt nghi trùng với ' + employeeCode + candidateName + '; cosine ' + score
-                    + '. Điểm này chạm mốc chặn trùng đã ghi nhận. Không thể xác nhận để lưu sang nhân viên khác.'
-                : 'Ngưỡng chống trùng đã hiệu chuẩn cho thấy khả năng trùng với '
-                    + employeeCode + candidateName + '; cosine ' + score + '. Không thể lưu mẫu trùng.';
+                ? 'Khuôn mặt này đã được đăng ký cho ' + employeeCode + candidateName
+                    + '. Không thể lưu cùng một khuôn mặt cho nhân viên khác.'
+                : 'Khuôn mặt rất giống với ' + employeeCode + candidateName
+                    + '. Không thể lưu mẫu này cho nhân viên khác.';
             completeButton.textContent = 'Đã chặn đăng ký trùng';
             completeButton.title = feedback.textContent;
             return;
         }
         if (demoDuplicateBypassAvailable) {
             setGuideState('warning');
-            feedback.textContent = 'Chế độ thử nghiệm: chưa thể kiểm tra khuôn mặt trùng. Cần xác nhận trước khi tiếp tục lưu.';
+            feedback.textContent = 'Chưa thể tự kiểm tra khuôn mặt trùng. Quản lý cần kiểm tra kỹ trước khi cho phép lưu.';
             completeButton.title = feedback.textContent;
             return;
         }
 
-        const detail = duplicateUnavailableReason(check?.reason);
         setGuideState('fail');
-        feedback.textContent = `${detail || 'Chưa thể kiểm tra khuôn mặt trùng an toàn.'} Năm ảnh vẫn được giữ. Bấm thử lại để chạy lại kiểm tra; hệ thống vẫn không lưu nếu AI hoặc gallery chưa kiểm tra được.`;
+        feedback.textContent = `${duplicateUnavailableReason(check?.reason)} Năm ảnh đã chụp vẫn được giữ. Hãy thử kiểm tra lại; hiện chưa thể lưu.`;
         completeButton.textContent = 'Thử kiểm tra lại';
         completeButton.title = feedback.textContent;
     };
@@ -456,19 +434,16 @@
             const candidateCode = Number.isInteger(candidateId) && candidateId > 0
                 ? 'NV' + String(candidateId).padStart(3, '0')
                 : 'nhân viên khác';
-            const score = Number.isFinite(Number(check.similarity))
-                ? Number(check.similarity).toFixed(4)
-                : 'không có';
-            const confirmMessage = 'AI đã so sánh với gallery nhưng chưa có ngưỡng chống trùng chuẩn. Mẫu gần nhất là '
+            const confirmMessage = 'Khuôn mặt này khá giống với '
                 + candidateCode + (check.candidate_name ? ' · ' + check.candidate_name : '')
-                + ', cosine ' + score + '. Hãy kiểm tra hồ sơ nhân viên này. Chỉ xác nhận nếu bạn đã kiểm tra hồ sơ và chắc chắn người đăng ký khác người trong hồ sơ đối chiếu. Nếu là cùng người hoặc còn nghi ngờ, hãy hủy. Bạn có xác nhận lưu không?';
+                + '. Hãy mở hồ sơ và kiểm tra trước. Chỉ tiếp tục nếu bạn chắc chắn đây là hai người khác nhau; nếu không chắc, hãy hủy. Bạn đã xác minh chưa?';
             if (!window.confirm(confirmMessage)) {
                 completeBusy = false;
                 return;
             }
         }
         if (confirmDemoUnverified && !window.confirm(
-            'Chế độ thử nghiệm: hiện chưa thể kiểm tra khuôn mặt trùng. Bạn có xác nhận tiếp tục lưu 5 ảnh khuôn mặt cho nhân viên này không?'
+            'Chưa thể kiểm tra trùng khuôn mặt tự động. Chỉ tiếp tục nếu bạn đã xác minh trực tiếp đây không phải khuôn mặt của nhân viên khác. Bạn có chắc muốn tiếp tục?'
         )) {
             completeBusy = false;
             return;
@@ -495,9 +470,9 @@
                 ? friendlyMessage(payload.message, 'Ảnh đã lưu, nhưng dịch vụ nhận diện chưa sẵn sàng. Hãy liên hệ quản trị viên.')
                 : (payload.gallery_updated
                 ? (payload.manual_duplicate_review_confirmed
-                    ? 'Đã lưu 5 ảnh sau khi Admin xác nhận kết quả so sánh.'
+                    ? 'Đã lưu 5 ảnh sau khi quản lý kiểm tra.'
                     : 'Đã đăng ký 5 ảnh khuôn mặt.')
-                : 'Đã lưu 5 ảnh khuôn mặt, nhưng dịch vụ nhận diện chưa cập nhật. Nhận diện đang tạm dừng; hãy liên hệ quản trị viên.'),
+                : 'Đã lưu 5 ảnh, nhưng hệ thống chưa sẵn sàng dùng khuôn mặt này để nhận diện. Vui lòng báo quản lý.'),
                 payload.demo_duplicate_check_skipped || !payload.gallery_updated ? 'warning' : 'success');
             stopPosePolling();
             if (root.open) root.close();

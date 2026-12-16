@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/../Service/OperationalLogger.php';
+
 require_once __DIR__ . '/../Model/BO/DeviceBO.php';
 require_once __DIR__ . '/../Model/DeviceModel.php';
 require_once __DIR__ . '/../Service/AttendanceCameraBinding.php';
@@ -316,6 +318,7 @@ final class KioskController
             }
             $result = $this->attendance->recordFromRecognitionSession($sessionId, $deviceId, $_SESSION, 'AUTO');
             if (($result['state'] ?? '') === 'SUCCESS') {
+                OperationalLogger::record('KIOSK', 'INFO', 'Chấm công đã được ghi nhận sau khi cơ sở dữ liệu xác nhận.');
                 $_SESSION['kiosk_auto_presence'] = [
                     'employee_id' => (int)$result['employee_id'],
                     'recorded_at' => time(),
@@ -423,13 +426,20 @@ final class KioskController
 
     private function autoPilotEnabled(): bool
     {
-        return getenv('KIOSK_AUTO_PILOT_ENABLED') === '1';
+        if (getenv('KIOSK_AUTO_PILOT_ENABLED') !== '1') {
+            return false;
+        }
+        // The kiosk uses the Fine-tuned profile. Preview results must not write attendance.
+        $raw = @file_get_contents(__DIR__ . '/../models/model_profiles.json');
+        $manifest = is_string($raw) ? json_decode($raw, true) : null;
+        return ($manifest['attendance_writes_enabled'] ?? false) === true
+            && ($manifest['profiles']['finetuned']['threshold_status'] ?? '') === 'AI_READY_FOR_ATTENDANCE';
     }
 
     private function requireKioskAccess(): void
     {
         $remote = (string)($_SERVER['REMOTE_ADDR'] ?? '');
-        if ($this->autoPilotEnabled() && in_array($remote, ['127.0.0.1', '::1'], true)) return;
+        if (getenv('KIOSK_AUTO_PILOT_ENABLED') === '1' && in_array($remote, ['127.0.0.1', '::1'], true)) return;
         AuthController::requireAdmin();
     }
 

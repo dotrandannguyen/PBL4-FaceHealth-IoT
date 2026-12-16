@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/../Service/OperationalLogger.php';
+
 require_once __DIR__ . '/../Service/AiClient.php';
 require_once __DIR__ . '/../Model/BO/DeviceIntegrationTestBO.php';
 require_once __DIR__ . '/../Model/BO/HealthBO.php';
@@ -248,6 +250,9 @@ final class DeviceApiController
             $this->jsonResponse(['ok' => false, 'code' => 'HEALTH_STORAGE_UNAVAILABLE', 'message' => 'Không lưu được dữ liệu sức khỏe.'], 503);
         }
 
+        if (empty($saved['duplicate'])) {
+            OperationalLogger::record('IOT', 'INFO', 'Đã lưu số đo sức khỏe nhận từ thiết bị.');
+        }
         $this->jsonResponse([
             'ok' => true,
             'code' => $saved['duplicate'] ? 'HEALTH_READING_ALREADY_SAVED' : 'HEALTH_READING_SAVED',

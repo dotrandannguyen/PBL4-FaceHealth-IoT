@@ -23,7 +23,7 @@ $workDate = $scanTime->format('Y-m-d');
 $shift = (new AttendanceModel($pdo))->findEmployeeShift(22, $workDate);
 
 shiftAssertSame('2026-11-19', $workDate, 'Vietnam business date at scan time');
-shiftAssertSame('Tăng ca', $shift['TenCa'] ?? null, 'NV_TEST shift is found');
+shiftAssertSame('Tăng ca', $shift['TenCa'] ?? null, 'NV022 shift is found');
 shiftAssertSame('19:50:07', $shift['GioBatDau'] ?? null, 'Shift start matches scenario');
 shiftAssertSame('23:50:18', $shift['GioKetThuc'] ?? null, 'Shift end matches scenario');
 shiftAssertSame(null, (new AttendanceModel($pdo))->findEmployeeShift(7, $workDate), 'Different employee has no assigned shift');

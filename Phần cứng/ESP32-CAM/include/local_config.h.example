@@ -1,0 +1,10 @@
+#pragma once
+// Copy to local_config.h and fill on the development PC only. This file is ignored by Git.
+#define PBL4_WIFI_SSID ""
+#define PBL4_WIFI_PASSWORD ""
+// Private PC LAN address; never use localhost or a public tunnel.
+#define PBL4_API_BASE_URL ""
+#define PBL4_CONFIG_AP_SSID "PBL4-Camera-Setup"
+#define PBL4_CONFIG_AP_PASSWORD ""
+#define PBL4_CONFIG_USER ""
+#define PBL4_CONFIG_PASSWORD ""

@@ -1,0 +1,17 @@
+# CPU research environment; install a CUDA build of PyTorch separately when needed.
+numpy==1.26.4
+Pillow>=10.0,<13
+PyYAML>=6.0,<7
+matplotlib>=3.8,<4
+onnx==1.23.0
+opencv-python==4.10.0.84
+scipy>=1.11,<2
+scikit-image>=0.22,<1
+tqdm>=4.66,<5
+requests>=2.31,<3
+pytest>=8.0,<9
+# Install PyTorch separately from the official selector to choose CPU/CUDA:
+# https://pytorch.org/get-started/locally/
+# Install InsightFace after choosing ONNX Runtime: for CPU, requirements-cpu
+# installs it normally; for GPU, use --no-deps as described in README.md so
+# pip does not also install the CPU onnxruntime package.

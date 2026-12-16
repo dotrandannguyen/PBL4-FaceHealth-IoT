@@ -1,0 +1,5 @@
+﻿split,truth,sessions,gate_pass,no_decision,blur,inconsistent_frames,other_no_decision,identity_count
+Validation,KNOWN,40,3,37,9,28,0,40
+Validation,UNKNOWN,420,58,362,96,266,0,210
+Test,KNOWN,40,7,33,7,26,0,40
+Test,UNKNOWN,420,77,343,85,258,0,210

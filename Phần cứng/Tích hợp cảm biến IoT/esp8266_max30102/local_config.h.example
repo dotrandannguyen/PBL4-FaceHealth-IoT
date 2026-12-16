@@ -1,0 +1,8 @@
+#pragma once
+// Copy to local_config.h and set these only on the device being programmed.
+#define PBL4_WIFI_SSID ""
+#define PBL4_WIFI_PASSWORD ""
+// PC private LAN IPv4, with the local clone IoT API port.
+#define PBL4_API_BASE_URL ""
+// Match the private device token configured on the clone; do not commit it.
+#define PBL4_DEVICE_TOKEN ""

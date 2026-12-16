@@ -1,0 +1,33 @@
+# Biometric data and derived face crops: never commit.
+dataset/raw/**
+dataset/processed/**
+dataset/splits/**
+!dataset/raw/.gitkeep
+!dataset/processed/.gitkeep
+!dataset/splits/.gitkeep
+
+# Model files, checkpoints and private results.
+models/original/**
+models/pytorch/**
+models/finetuned/**
+!models/original/.gitkeep
+!models/pytorch/.gitkeep
+!models/finetuned/.gitkeep
+checkpoints/**
+!checkpoints/.gitkeep
+results/logs/**
+results/charts/**
+results/metrics/**
+results/comparisons/**
+!results/logs/.gitkeep
+!results/charts/.gitkeep
+!results/metrics/.gitkeep
+!results/comparisons/.gitkeep
+
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+dataset/lfw/**
+
+dataset/digiface/**

@@ -1,0 +1,15 @@
+original_onnx: models/original/buffalo_l/w600k_r50.onnx
+finetuned_checkpoint: checkpoints/lfw_pilot/best.pt
+finetuned_onnx: models/finetuned/lfw_pilot.onnx
+dataset_root: dataset/lfw/prepared/processed
+split_root: dataset/lfw/prepared/splits
+results_dir: results/comparisons/lfw_pilot
+chart_dir: results/charts/lfw_pilot
+target_far: 0.01
+similarity: max_cosine
+test_access: locked
+batch_size: 1
+device: auto
+train_config: configs/lfw_train.yaml
+test_lock: results/metrics/lfw_pilot_test_selection.lock.json
+export_report: reports/lfw_pilot_onnx_export_verification.json

@@ -1,0 +1,4 @@
+-r requirements.txt
+# Install a CUDA-compatible PyTorch build first using the official selector.
+onnxruntime-gpu==1.30.0
+# Follow with: python -m pip install --no-deps insightface==2.0

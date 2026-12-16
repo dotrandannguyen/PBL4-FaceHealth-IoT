@@ -1,8 +1,10 @@
 @echo off
-cd /d "%~dp0"
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\start_services.ps1"
-if errorlevel 1 (
-  pause
-  exit /b 1
+setlocal
+set "CANONICAL=%~dp0START_PBL4.bat"
+if not exist "%CANONICAL%" set "CANONICAL=%~dp0..\START_PBL4.bat"
+if not exist "%CANONICAL%" (
+  echo Canonical PBL4 launcher was not found: "%CANONICAL%"
+  exit /b 2
 )
-start "" "http://localhost:8080"
+call "%CANONICAL%"
+exit /b %ERRORLEVEL%

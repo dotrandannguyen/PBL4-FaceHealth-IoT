@@ -1,0 +1,13 @@
+original_onnx: models/original/buffalo_l/w600k_r50.onnx
+finetuned_checkpoint: checkpoints/final_20261128_seed42/best.pt
+finetuned_onnx: models/finetuned/final_20261128_seed42/iresnet50_arcface_final.onnx
+split_root: dataset/digiface/splits_final_seed42_20261128
+dataset_root: dataset/digiface/processed_320
+train_config: configs/final/final_train_20261128_seed42.yaml
+results_dir: results/comparisons/final_20261128_seed42
+chart_dir: results/charts/final_20261128_seed42_comparison
+target_far: 0.01
+similarity: max_cosine
+test_access: locked
+batch_size: 8
+device: cuda

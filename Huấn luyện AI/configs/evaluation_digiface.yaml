@@ -1,0 +1,15 @@
+original_onnx: models/original/buffalo_l/w600k_r50.onnx
+finetuned_checkpoint: checkpoints/digiface_gpu/best.pt
+finetuned_onnx: models/finetuned/digiface/iresnet50_arcface_digiface.onnx
+split_root: dataset/digiface/splits
+dataset_root: dataset/digiface/processed_320
+results_dir: results/comparisons/digiface
+chart_dir: results/charts/digiface
+target_far: 0.01
+similarity: max_cosine
+test_access: locked
+test_lock: results/metrics/digiface/test_selection.lock.json
+train_config: configs/train_digiface_gpu.yaml
+export_report: reports/digiface_onnx_export_verification.json
+batch_size: 16
+device: cuda

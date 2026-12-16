@@ -1,0 +1,21 @@
+﻿split,threshold_type,threshold,metric,numerator,denominator,rate,exact_95_two_sided_lower,exact_95_two_sided_upper,exact_95_one_sided_upper,note
+Validation,old,0.25919216871261597,FPIR_identity,35,210,0.16666666666666666,0.11891947420770507,0.2240930391222221,0.21483093757830526,Unknown identity clusters; independent unit
+Validation,old,0.25919216871261597,Known_identification_rate,3,40,0.075,0.01574217985104153,0.20386474873289892,0.1825868500159012,One session per known identity
+Validation,old,0.25919216871261597,FNIR,37,40,0.925,0.796135251267101,0.9842578201489585,0.9792463985242987,Known sessions not correctly identified; includes no decision
+Validation,old,0.25919216871261597,FRR_gate_pass,0,3,0.0,0.0,0.7075982261787133,0.6315968501359612,Conditional on known session passing gates; denominator is small
+Validation,old,0.25919216871261597,Known_misidentification_rate,0,40,0.0,0.0,0.08809730287880237,0.07215752450551453,Known identity assigned to wrong enrolled identity
+Validation,candidate,0.387,FPIR_identity,0,210,0.0,0.0,0.01741270826786368,0.014164123194776602,Unknown identity clusters; independent unit
+Validation,candidate,0.387,Known_identification_rate,3,40,0.075,0.01574217985104153,0.20386474873289892,0.1825868500159012,One session per known identity
+Validation,candidate,0.387,FNIR,37,40,0.925,0.796135251267101,0.9842578201489585,0.9792463985242987,Known sessions not correctly identified; includes no decision
+Validation,candidate,0.387,FRR_gate_pass,0,3,0.0,0.0,0.7075982261787133,0.6315968501359612,Conditional on known session passing gates; denominator is small
+Validation,candidate,0.387,Known_misidentification_rate,0,40,0.0,0.0,0.08809730287880237,0.07215752450551453,Known identity assigned to wrong enrolled identity
+Test,old,0.25919216871261597,FPIR_identity,52,210,0.24761904761904763,0.19080350695964512,0.3117077503978782,0.30150279564385024,Unknown identity clusters; independent unit
+Test,old,0.25919216871261597,Known_identification_rate,7,40,0.175,0.0733827293520852,0.3277901333615858,0.3037056670034146,One session per known identity
+Test,old,0.25919216871261597,FNIR,33,40,0.825,0.6722098666384142,0.9266172706479148,0.9148674954140184,Known sessions not correctly identified; includes no decision
+Test,old,0.25919216871261597,FRR_gate_pass,0,7,0.0,0.0,0.40961639722500337,0.34816365513116077,Conditional on known session passing gates; denominator is small
+Test,old,0.25919216871261597,Known_misidentification_rate,0,40,0.0,0.0,0.08809730287880237,0.07215752450551453,Known identity assigned to wrong enrolled identity
+Test,candidate,0.387,FPIR_identity,1,210,0.004761904761904762,0.00012055372321722634,0.026244635730290476,0.022389462021820884,Unknown identity clusters; independent unit
+Test,candidate,0.387,Known_identification_rate,7,40,0.175,0.0733827293520852,0.3277901333615858,0.3037056670034146,One session per known identity
+Test,candidate,0.387,FNIR,33,40,0.825,0.6722098666384142,0.9266172706479148,0.9148674954140184,Known sessions not correctly identified; includes no decision
+Test,candidate,0.387,FRR_gate_pass,0,7,0.0,0.0,0.40961639722500337,0.34816365513116077,Conditional on known session passing gates; denominator is small
+Test,candidate,0.387,Known_misidentification_rate,0,40,0.0,0.0,0.08809730287880237,0.07215752450551453,Known identity assigned to wrong enrolled identity

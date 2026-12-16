@@ -1,0 +1,16 @@
+original_onnx: models/original/buffalo_l/w600k_r50.onnx
+finetuned_checkpoint: checkpoints/cpu_pilot/cpu_pilot_20261124_run01/best.pt
+finetuned_onnx: models/finetuned/cpu_pilot/cpu_pilot_20261124_run01/iresnet50_arcface_cpu_pilot.onnx
+split_root: dataset/digiface/splits
+dataset_root: dataset/digiface/processed_320
+results_dir: results/comparisons/cpu_pilot/cpu_pilot_20261124_run01
+chart_dir: results/charts/cpu_pilot/cpu_pilot_20261124_run01/comparison
+target_far: 0.01
+similarity: max_cosine
+test_access: locked
+test_lock: results/metrics/cpu_pilot/cpu_pilot_20261124_run01/test_selection.lock.json
+train_config: configs/cpu_pilot_20261124_run01_train.yaml
+export_report: reports/cpu_pilot_onnx_export_cpu_pilot_20261124_run01.json
+batch_size: 2
+device: cpu
+cpu_threads: 2

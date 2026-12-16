@@ -1,0 +1,35 @@
+# Controlled candidate: vary backbone LR; keep new ArcFace-head LR fixed across A/B/C.
+seed: 20261122
+device: cuda
+dataset_root: dataset/digiface/processed_320
+split_root: dataset/digiface/splits
+original_weights: models/original/buffalo_l/w600k_r50.onnx
+compatibility_report: reports/02_weight_compatibility.json
+epochs: 10
+batch_size: 8
+gradient_accumulation_steps: 2
+num_workers: 0
+optimizer: adamw
+weight_decay: 0.0005
+scheduler: cosine
+step_size: 5
+gamma: 0.5
+freeze_mode: partial
+train_embedding_neck: false
+arcface_scale: 64.0
+arcface_margin: 0.5
+target_far: 0.01
+validation_every_epochs: 1
+early_stopping_patience: 3
+mixed_precision: false
+augmentation:
+  horizontal_flip_probability: 0.5
+  brightness: 0.08
+  contrast: 0.08
+  saturation: 0.04
+resume_from: null
+resume_best_from: null
+train_from: layer3
+learning_rate: 0.000001
+backbone_learning_rate: 0.000001
+arcface_head_learning_rate: 0.0001

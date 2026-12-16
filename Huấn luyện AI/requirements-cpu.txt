@@ -1,0 +1,4 @@
+-r requirements.txt
+torch==2.2.2
+onnxruntime==1.30.0
+insightface==2.0

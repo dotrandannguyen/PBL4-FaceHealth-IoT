@@ -24,3 +24,25 @@ pbl4-face-ai/data/test/
 # Archived legacy files
 archive_legacy/
 
+
+# Local-only files and folder aliases from the Windows project layout
+.env.*
+!.env.example
+**/local_config.h
+**/.venv/
+**/.pio/
+**/runtime/
+*.log
+*.sqlite*
+*.npz
+*.pkl
+*.lnk
+/Huấn luyện AI/dataset/
+/Huấn luyện AI/checkpoints/
+/Huấn luyện AI/models/
+/Huấn luyện AI/results/
+/Bản sao lưu/
+/Cơ sở dữ liệu/backup_source/
+/Mô hình AI/
+/AI_Training/
+/TRINH_BAY_AI/

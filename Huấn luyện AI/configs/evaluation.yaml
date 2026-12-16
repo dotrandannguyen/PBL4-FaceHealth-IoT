@@ -1,0 +1,10 @@
+original_onnx: models/original/buffalo_l/w600k_r50.onnx
+finetuned_checkpoint: checkpoints/best.pt
+finetuned_onnx: models/finetuned/iresnet50_arcface_finetuned.onnx
+split_root: dataset/splits
+results_dir: results/comparisons
+target_far: 0.01
+similarity: max_cosine
+test_access: locked
+batch_size: 1
+device: auto

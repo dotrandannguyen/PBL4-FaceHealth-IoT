@@ -1,9 +1,13 @@
 <?php
 declare(strict_types=1);
 
-require_once __DIR__ . '/../Service/Environment.php';
-ProjectEnvironment::loadFile(dirname(__DIR__) . '/.env');
-require_once __DIR__ . '/../Model/Database.php';
+$dbName = $argv[1] ?? '';
+if (PHP_SAPI !== 'cli' || $dbName !== 'pbl4_scan_qa_1216') {
+    fwrite(STDERR, "Use only the disposable pbl4_scan_qa_1216 schema. Import the schema-only SQL first.\n");
+    exit(2);
+}
+ob_start();
+require_once __DIR__ . '/../Model/Database/Database.php';
 require_once __DIR__ . '/../Service/ScanHistoryService.php';
 require_once __DIR__ . '/../Controller/AttendanceController.php';
 require_once __DIR__ . '/../Model/BO/ScanHistoryBO.php';
@@ -20,7 +24,22 @@ set_error_handler(static function (int $severity, string $message, string $file,
     throw new ErrorException($message, 0, $severity, $file, $line);
 });
 
-$db = Database::getConnection();
+$db = new PDO('mysql:host=127.0.0.1;port=3306;dbname=' . $dbName . ';charset=utf8mb4', 'root', '',
+    [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC, PDO::ATTR_EMULATE_PREPARES=>false]);
+checkScanHistory($db->query('SELECT DATABASE()')->fetchColumn() === $dbName, 'Disposable DB guard.');
+checkScanHistory((int)$db->query('SELECT COUNT(*) FROM NhanVien')->fetchColumn() === 0, 'Fresh schema required.');
+$db->exec("SET time_zone='+07:00'");
+$db->exec("INSERT INTO VaiTro (MaVaiTro,TenVaiTro) VALUES (1,'Quản trị viên'), (2,'Nhân viên')");
+$db->exec("INSERT INTO NhanVien (MaNV,HoTen,MaVaiTro) VALUES (1,'Admin QA',1)");
+$db->prepare('INSERT INTO TaiKhoan (MaNV,TenDangNhap,MatKhau) VALUES (1,?,?)')->execute(['scan.qa.admin',password_hash('scan-fixture-only',PASSWORD_DEFAULT)]);
+$db->exec("INSERT INTO CaLamViec (TenCa,GioBatDau,GioKetThuc) VALUES ('Ca QA','08:00','17:00')");
+$db->exec("INSERT INTO LoaiLyDoQuet (MaCode,TenLyDo) VALUES
+    ('KHONG_NHAN_DIEN','Không nhận diện được'),
+    ('NHIEU_KHUON_MAT','Có nhiều khuôn mặt'),
+    ('KHONG_CO_PHAN_CA','Không có phân ca'),
+    ('CA_DA_KET_THUC','Ca đã kết thúc'),
+    ('DA_HOAN_THANH','Đã hoàn thành chấm công')");
+(new ReflectionProperty(Database::class,'connection'))->setValue(null,$db);
 $model = new ScanHistoryBO($db);
 $service = new ScanHistoryService($model);
 $catalog = $db->query('SELECT MaLyDo, MaCode, TenLyDo FROM LoaiLyDoQuet ORDER BY MaLyDo')->fetchAll();
@@ -126,12 +145,12 @@ try {
     checkScanHistory($response['status'] === 200, 'Admin scan history controller failed.');
     $html = $response['html'];
     foreach ($catalog as $entry) {
-        checkScanHistory(str_contains($html, '<td>' . htmlspecialchars($entry['TenLyDo'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</td>'), 'UI did not render TenLyDo.');
+        checkScanHistory(str_contains($html, '<td data-label="Lý do">' . htmlspecialchars($entry['TenLyDo'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</td>'), 'UI did not render TenLyDo.');
     }
     checkScanHistory(str_contains($html, 'action=scan_history_image'), 'Protected image URL changed.');
     $response = $render(['reason' => 'DA_HOAN_THANH', 'employee_id' => $employeeId, 'device_id' => $deviceId]);
-    checkScanHistory($response['status'] === 200 && str_contains($response['html'], '<td>Đã hoàn thành chấm công</td>'), 'Controller reason filter failed.');
-    checkScanHistory(!str_contains($response['html'], '<td>Không nhận diện được</td>'), 'Controller reason filter leaked another reason.');
+    checkScanHistory($response['status'] === 200 && str_contains($response['html'], '<td data-label="Lý do">Đã hoàn thành chấm công</td>'), 'Controller reason filter failed.');
+    checkScanHistory(!str_contains($response['html'], '<td data-label="Lý do">Không nhận diện được</td>'), 'Controller reason filter leaked another reason.');
     checkScanHistory($render(['reason' => 'INVALID_REASON'])['status'] === 422, 'Invalid reason filter was not rejected.');
     echo 'CONTROLLER_VIEW_TENLYDO_AND_IMAGE_PASS' . PHP_EOL;
 } finally {
@@ -154,3 +173,4 @@ if (isset($fixtureEmployeeName)) {
 }
 
 echo 'CLEANUP_PASS rollback; AUTO_INCREMENT not reset' . PHP_EOL;
+ob_end_flush();

@@ -1,0 +1,72 @@
+
+/* The leave module shares the existing PBL4 app shell and controls. */
+.leave-toolbar{display:flex;align-items:center;justify-content:space-between;gap:9px;padding:10px 14px;border-bottom:1px solid var(--border-soft);flex-wrap:wrap}
+.leave-tabs{display:flex;gap:4px;flex-wrap:wrap;min-width:0}
+.leave-tabs a{display:inline-flex;align-items:center;gap:6px;padding:8px 11px;min-height:39px;color:var(--muted);font-size:.9rem;font-weight:650;border-radius:8px;text-decoration:none}
+.leave-tabs a:hover{background:var(--page);color:var(--text)}
+.leave-tabs a[aria-current=page]{color:var(--accent-hover);background:var(--accent-light);box-shadow:inset 0 0 0 1px #edc8af}
+.leave-year{display:flex;gap:5px;align-items:center;flex:0 0 auto}
+.leave-page .leave-year input[type=number]{width:74px;min-height:36px}
+.leave-page .leave-year .button{min-height:36px}
+.leave-panel{min-width:0;padding:14px 16px}
+.leave-page .leave-panel h2{font-size:1.05rem;line-height:1.35;margin:0 0 12px}
+.leave-page .leave-panel h3{font-size:1rem;line-height:1.35;margin:0}
+.leave-panel p{margin:0}
+.leave-page .notice{margin:12px 16px}
+.leave-form-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:end;gap:10px 12px}
+.leave-page :is(.leave-form-grid,.leave-review) label{display:block;font-weight:650;font-size:.91rem;min-width:0}
+.leave-page :is(.leave-form-grid,.leave-review) :is(input:not([type=hidden]),select,textarea){display:block;width:100%;max-width:100%;min-width:0;margin-top:4px}
+.leave-page textarea{resize:vertical}
+.leave-wide{grid-column:1/-1}
+.leave-page [hidden]{display:none!important}
+.leave-page .form-split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.leave-page .correction-fields{display:grid;gap:7px;padding:9px 11px;border:1px solid var(--border);border-radius:8px;background:#fafbfd}
+.leave-page .small-line{min-height:1.3em}
+.leave-hint,.leave-empty,.policy-detail,.request-meta{color:var(--muted);font-size:.87rem}
+.leave-page .leave-form-grid+.leave-hint{margin-top:10px}
+.leave-page .table-scroll{border:1px solid var(--border-soft);border-radius:9px}
+.leave-page .leave-table{min-width:355px;margin:0}
+.leave-page .annual-balances{min-width:450px}
+.leave-page .annual-balances tbody th{background:transparent;text-align:left;vertical-align:top;color:var(--text)}
+.leave-page .annual-balances tbody th:first-child{min-width:155px}
+.leave-page .numeric{font-variant-numeric:tabular-nums;white-space:nowrap}
+.leave-inline{display:inline-block;margin:0}
+.leave-stats{display:grid;gap:8px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.leave-stat,.policy-card{min-width:0;border:1px solid var(--border);border-radius:8px;padding:9px 11px;background:#f6f8fb}
+.leave-stat span,.policy-detail{display:block}
+.leave-stat strong{display:block;font-size:1.4rem;line-height:1.35;font-variant-numeric:tabular-nums}
+.leave-stat small,.policy-detail{font-size:.83rem;font-weight:500}
+.leave-stat.stat-active{background:var(--accent-light);border-color:#edc8af}
+.policy-card{margin:10px 0;font-size:.91rem}
+.policy-detail{overflow-wrap:anywhere;margin-top:2px}
+.leave-page .annual-help{color:var(--muted);font-size:.86rem}
+.leave-page .annual-help summary{cursor:pointer;width:fit-content;text-decoration:underline;text-underline-offset:2px}
+.leave-page .annual-help p{margin-top:5px}
+.leave-tag{display:inline-block;white-space:nowrap;border-radius:6px;padding:2px 6px;font-size:.78rem;line-height:1.45;font-weight:700;background:#e8eef4;color:#425b72}
+.leave-tag.pending{background:#fff0ce;color:#704304}
+.leave-tag.approved{background:#e4f5ea;color:#185d36}
+.leave-tag.rejected{background:#fae9e6;color:#912e28}
+.leave-request{border:1px solid var(--border);border-radius:9px;padding:11px}
+.leave-request+.leave-request{margin-top:7px}
+.leave-page .request-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.leave-page .request-meta,.leave-page .request-reason,.leave-page .decision{margin-top:3px}
+.leave-page .request-reason,.leave-page .leave-hint{overflow-wrap:anywhere;white-space:pre-line}
+.leave-page .leave-request form{margin-top:8px}
+.leave-review{display:flex;align-items:end;gap:8px}
+.leave-review label{flex:1}
+.leave-page .button-row{display:flex;gap:5px;flex-wrap:wrap}
+.leave-page .review-comparison{display:flex;gap:7px;flex-wrap:wrap;margin:6px 0 0}
+.leave-page .review-comparison div{min-width:123px;padding:4px 7px;background:#eef3f7;border-radius:6px}
+.leave-page .review-comparison dt{font-weight:650;font-size:.81rem;color:var(--muted)}
+.leave-page .review-comparison dd{margin:0;font-size:.87rem;font-variant-numeric:tabular-nums}
+.leave-page button:disabled{opacity:.55;cursor:not-allowed}
+@media(max-width:760px){
+    .leave-form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .leave-toolbar{padding:8px 10px}
+    .leave-panel{padding:11px 10px}
+}
+@media(max-width:435px){
+    .leave-form-grid,.leave-review{display:grid;grid-template-columns:minmax(0,1fr)}
+    .leave-stat,.policy-card{padding:7px}
+    .leave-tabs a{padding:7px 8px}
+}

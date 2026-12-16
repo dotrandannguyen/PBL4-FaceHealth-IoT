@@ -29,13 +29,12 @@ test('shift page separates assignment and shift management without duplicate tab
 test('admin identity and logout stay inside the sidebar footer', () => {
     const header = read('View/layouts/header.php');
     assert.equal(header.includes('topbar-breadcrumb'), false);
-    assert.equal(header.includes('topbar-page-title'), false);
-    assert.equal(header.includes('topbar-heading'), false);
-    assert.ok(header.includes('<strong>Chấm công</strong>'));
+    assert.equal((header.match(/class="topbar-page-title"/g) || []).length, 1);
+    assert.ok(header.includes('<strong>Chấm công AI</strong>'));
     assert.equal(header.includes('PBL4</strong>'), false);
     assert.equal(header.includes('Môi trường thử nghiệm'), false);
-    assert.equal((header.match(/Quản trị viên/g) || []).length, 1);
-    assert.equal(header.includes('topbar-account'), false);
+    assert.equal((header.match(/class="sidebar-account-label">Quản trị viên/g) || []).length, 1);
+    assert.equal(/class="topbar-account(?:\s|")/.test(header), false);
     const sidebarFooter = header.split('<div class="sidebar-bottom">')[1]?.split('</aside>')[0] || '';
     assert.ok(sidebarFooter.includes('Quản trị viên'));
     assert.ok(sidebarFooter.includes('action=logout'));
@@ -43,14 +42,14 @@ test('admin identity and logout stay inside the sidebar footer', () => {
     assert.equal(header.includes('PBL4 · CHẤM CÔNG'), false);
 });
 
-test('sidebar-selected admin pages keep duplicate titles visually hidden', () => {
+test('admin pages keep one main heading and use accessible headings for tabbed lists', () => {
     const monitoring = read('View/health/index.php');
     const employees = read('View/employees/index.php');
     const dashboard = read('View/dashboard/index.php');
     const attendance = read('View/attendance/index.php');
     assert.ok(monitoring.includes('<h1 class="visually-hidden" id="health-page-title">Sức khỏe</h1>'));
     assert.ok(employees.includes('<h1 class="visually-hidden" id="employee-list-title">'));
-    assert.ok(dashboard.includes('<h1 class="visually-hidden">Tổng quan</h1>'));
-    assert.ok(attendance.includes('<h1 class="visually-hidden" id="attendance-page-title">Chấm công</h1>'));
-    assert.ok(attendance.includes('<h1 class="visually-hidden" id="attendance-page-title">Lịch sử quét thất bại</h1>'));
+    assert.ok(dashboard.includes('<h1 id="overview-title">Tổng quan chấm công</h1>'));
+    assert.equal((attendance.match(/id="attendance-page-title"/g) || []).length, 1);
+    assert.match(attendance, /\$scanTab \? 'Lịch sử quét thất bại' : 'Bảng chấm công'/);
 });

@@ -16,7 +16,11 @@ foreach (($weekAssignments ?? []) as $entry) {
             <thead><tr>
                 <th scope="col">Nhân viên</th>
                 <?php foreach ($weekDays as $i => $day): ?>
-                    <th scope="col" class="<?= $day->format('Y-m-d') === $selectedDate ? 'is-selected-day' : '' ?>"><?= $dayLabels[$i] ?><span><?= $day->format('d/m') ?></span></th>
+                    <th scope="col" class="<?= $day->format('Y-m-d') === $selectedDate ? 'is-selected-day' : '' ?>"><?= $dayLabels[$i] ?><span><?= $day->format('d/m') ?></span>
+                        <?php if (isset($weekExceptions['holidays'][$day->format('Y-m-d')])): ?>
+                            <small title="<?= htmlspecialchars($weekExceptions['holidays'][$day->format('Y-m-d')], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>">Nghỉ chung</small>
+                        <?php endif; ?>
+                    </th>
                 <?php endforeach; ?>
             </tr></thead>
             <tbody>
@@ -35,9 +39,13 @@ foreach (($weekAssignments ?? []) as $entry) {
                                     <span><?= htmlspecialchars(substr((string)$entry['GioBatDau'], 0, 5), ENT_QUOTES, 'UTF-8') ?>–<?= htmlspecialchars(substr((string)$entry['GioKetThuc'], 0, 5), ENT_QUOTES, 'UTF-8') ?></span>
                                 </a>
                             <?php endforeach; ?>
+                            <?php if (isset($weekExceptions['leave'][$employeeId][$key])): ?>
+                                <span class="shift-week-add">Nghỉ phép</span>
+                            <?php else: ?>
                             <a class="shift-week-add<?= $entries !== [] ? ' has-shifts' : '' ?>" href="<?= $scheduleUrl($key, ['employee' => $employeeId]) ?>#shift-editor"
                                data-shift-add data-employee-id="<?= $employeeId ?>" data-employee-name="<?= $employeeName ?>" data-work-date="<?= $key ?>" data-work-label="<?= $day->format('d/m/Y') ?>"
                                aria-label="Phân ca cho <?= $employeeName ?> ngày <?= $day->format('d/m/Y') ?>"><?= $entries === [] ? '+ Phân ca' : '+ Thêm ca' ?></a>
+                            <?php endif; ?>
                         </td>
                     <?php endforeach; ?>
                 </tr>

@@ -213,17 +213,38 @@ assertEnrollmentDuplicate(
     (int)$demoPdo->query('SELECT COUNT(*) FROM FaceEmbedding WHERE MaNV = 23')->fetchColumn() === 0,
     'An unconfirmed demo save must not write any samples.'
 );
+$review = $demoContext['duplicate_check'] ?? [];
+assertEnrollmentDuplicate(FaceDuplicateChecker::isAdminReviewRequired($review), 'A usable gallery match with missing calibration requires Admin review.');
+$justDemoBlocked = false;
+try {
+    $demoModel->replaceByEmployee(23, $personB, enrollmentEmptyRevision($demoModel, 23), $demoContext, true);
+} catch (FaceDuplicateCheckException $exception) {
+    $justDemoBlocked = FaceDuplicateChecker::isAdminReviewRequired($exception->checkResult());
+}
+assertEnrollmentDuplicate($justDemoBlocked, 'Demo confirmation alone cannot bypass the Admin review for a real gallery match.');
+$staleReview = [
+    'reason' => $review['reason'],
+    'candidate_id' => (int)$review['candidate_id'] + 1,
+    'similarity' => $review['similarity'],
+];
+$staleBlocked = false;
+try {
+    $demoModel->replaceByEmployee(23, $personB, enrollmentEmptyRevision($demoModel, 23), $demoContext, false, $staleReview);
+} catch (FaceDuplicateCheckException $exception) {
+    $staleBlocked = FaceDuplicateChecker::isAdminReviewRequired($exception->checkResult());
+}
+assertEnrollmentDuplicate($staleBlocked, 'A review from a different gallery candidate cannot authorize a save.');
 $demoIds = $demoModel->replaceByEmployee(
-    23, $personB, enrollmentEmptyRevision($demoModel, 23), $demoContext, true
+    23, $personB, enrollmentEmptyRevision($demoModel, 23), $demoContext, false, $review
 );
-assertEnrollmentDuplicate(count($demoIds) === 5, 'Demo save must still persist exactly five samples.');
+assertEnrollmentDuplicate(count($demoIds) === 5, 'An approved enrollment must persist exactly five samples.');
 assertEnrollmentDuplicate(
-    !empty($demoContext['demo_duplicate_check_skipped'])
-        && ($demoContext['duplicate_check']['status'] ?? null) === 'CHECK_UNAVAILABLE'
+    !empty($demoContext['admin_duplicate_review_confirmed'])
+        && ($demoContext['duplicate_check']['status'] ?? null) === 'REVIEW_REQUIRED'
         && ($demoContext['duplicate_check']['reason'] ?? null) === 'THRESHOLD_NOT_CALIBRATED',
-    'The demo save must disclose the unavailable check without reporting a fake CLEAR.'
+    'The reviewed save must disclose the available uncalibrated check without reporting a fake CLEAR.'
 );
-assertEnrollmentDuplicate($demoModel->verifyBatchByEmployee(23, $personB), 'Demo batch read-back must pass.');
+assertEnrollmentDuplicate($demoModel->verifyBatchByEmployee(23, $personB), 'Reviewed batch read-back must pass.');
 
 $_SERVER['REMOTE_ADDR'] = '192.168.1.20';
 assertEnrollmentDuplicate(
@@ -234,7 +255,7 @@ $remoteBlocked = false;
 try {
     $demoModel->replaceByEmployee(24, enrollmentDuplicateSamples(M_PI / 4), enrollmentEmptyRevision($demoModel, 24));
 } catch (FaceDuplicateCheckException $exception) {
-    $remoteBlocked = ($exception->checkResult()['status'] ?? null) === 'CHECK_UNAVAILABLE';
+    $remoteBlocked = FaceDuplicateChecker::isAdminReviewRequired($exception->checkResult());
 }
 assertEnrollmentDuplicate($remoteBlocked, 'A non-loopback save must remain blocked even in development mode.');
 $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
@@ -247,9 +268,9 @@ $productionBlocked = false;
 try {
     $demoModel->replaceByEmployee(24, enrollmentDuplicateSamples(M_PI / 3), enrollmentEmptyRevision($demoModel, 24));
 } catch (FaceDuplicateCheckException $exception) {
-    $productionBlocked = ($exception->checkResult()['status'] ?? null) === 'CHECK_UNAVAILABLE';
+    $productionBlocked = FaceDuplicateChecker::isAdminReviewRequired($exception->checkResult());
 }
-assertEnrollmentDuplicate($productionBlocked, 'Production must continue blocking an unavailable duplicate check.');
+assertEnrollmentDuplicate($productionBlocked, 'Production must block an uncalibrated match without Admin review.');
 $countNv024 = (int)$demoPdo->query('SELECT COUNT(*) FROM FaceEmbedding WHERE MaNV = 24')->fetchColumn();
 assertEnrollmentDuplicate($countNv024 === 0, 'Blocked production save must leave the target unchanged.');
 
@@ -284,7 +305,8 @@ try {
 assertEnrollmentDuplicate($galleryFailureBlocked, 'A database/gallery failure must not be bypassed in local demo mode.');
 $controllerSource = file_get_contents(__DIR__ . '/../Controller/FaceEnrollmentController.php');
 $completeOffset = strpos((string)$controllerSource, 'public function complete(): void');
-$completeBlock = $completeOffset === false ? '' : substr((string)$controllerSource, $completeOffset, 1800);
+$completeEnd = $completeOffset === false ? false : strpos((string)$controllerSource, "\n    public function ", $completeOffset + 1);
+$completeBlock = $completeOffset === false ? '' : substr((string)$controllerSource, $completeOffset, $completeEnd === false ? 8500 : $completeEnd - $completeOffset);
 assertEnrollmentDuplicate(
     str_contains($completeBlock, '$this->requestEmployeeId();')
         && str_contains($completeBlock, '$this->requirePostCsrf()')

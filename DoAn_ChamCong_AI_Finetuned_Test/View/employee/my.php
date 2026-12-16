@@ -26,9 +26,9 @@ $myEmployeeCode = 'NV' . str_pad((string)$myEmployeeId, 3, '0', STR_PAD_LEFT);
                     </div>
                     <?php if ($today['shift'] !== null || $today['attendance'] !== null): ?>
                         <div class="my-today-grid">
-                            <div><span>Giờ vào</span><strong><?= $checkIn ? $h((new DateTimeImmutable((string)$checkIn))->format('H:i')) : 'Chưa ghi nhận' ?></strong><?php if ($checkIn): ?><small><?= $h($today['statuses']['entry']) ?></small><?php endif; ?></div>
-                            <div><span>Giờ ra</span><strong><?= $checkOut ? $h((new DateTimeImmutable((string)$checkOut))->format('H:i')) : 'Chưa ghi nhận' ?></strong><?php if ($checkOut): ?><small><?= $h($today['statuses']['exit']) ?></small><?php endif; ?></div>
-                            <div class="my-today-summary"><span>Trạng thái chung</span><strong><?= $h($today['summary']) ?></strong></div>
+                            <div><span>Giờ vào</span><strong><?= $checkIn ? $h((new DateTimeImmutable((string)$checkIn))->format('H:i')) : 'Chưa ghi nhận' ?></strong><?php if ($checkIn): ?><small><?= $h($today['attendance']['TrangThaiVao'] ?? $today['statuses']['entry']) ?></small><?php endif; ?></div>
+                            <div><span>Giờ ra</span><strong><?= $checkOut ? $h((new DateTimeImmutable((string)$checkOut))->format('H:i')) : 'Chưa ghi nhận' ?></strong><?php if ($checkOut): ?><small><?= $h($today['attendance']['TrangThaiRa'] ?? $today['statuses']['exit']) ?></small><?php endif; ?></div>
+                            <div class="my-today-summary"><span>Trạng thái chung</span><strong><?= $h($today['shift']['TrangThaiChung'] ?? $today['summary']) ?></strong></div>
                         </div>
                     <?php endif; ?>
                 </section>
@@ -79,6 +79,8 @@ $myEmployeeCode = 'NV' . str_pad((string)$myEmployeeId, 3, '0', STR_PAD_LEFT);
                         <div><dt>Tăng ca</dt><dd><?= $h(MonthlyAttendanceSummary::formatDuration($monthlySummary['overtime_seconds'])) ?></dd></div>
                         <div><dt>Đi trễ</dt><dd><?= (int)$monthlySummary['late'] ?> lượt</dd></div>
                         <div><dt>Về sớm</dt><dd><?= (int)$monthlySummary['early'] ?> lượt</dd></div>
+                        <div><dt>Nghỉ chung</dt><dd><?= (int)$monthlySummary['holidays'] ?> ngày</dd></div>
+                        <div><dt>Nghỉ phép</dt><dd><?= (int)$monthlySummary['leave_days'] ?> ngày</dd></div>
                         <div><dt>Vắng ca</dt><dd><?= (int)$monthlySummary['absent'] ?> ca</dd></div>
                     </dl>
                 <?php endif; ?>

@@ -7,28 +7,28 @@ const path = require('node:path');
 
 const read = (relative) => fs.readFileSync(path.join(__dirname, '..', relative), 'utf8');
 
-test('employee Enrollment exposes a user-driven camera retry control', () => {
+test('enrollment exposes a start control and the Kiosk link', () => {
     const view = read('View/employees/form.php');
     const js = read('public/js/face_enrollment.js');
-    assert.match(view, /data-face-camera-retry/);
-    assert.match(js, /cameraRetryButton\.addEventListener\('click'/);
-    assert.match(js, /cameraRetryDelay = Math\.min/);
+    assert.match(view, /data-face-begin/);
+    assert.match(view, /data-face-terminal-link/);
+    assert.match(js, /beginButton\.addEventListener\('click'/);
     assert.match(js, /credentials: 'same-origin'/);
 });
 
-test('AUTO and MANUAL Enrollment both use the existing shared camera preview', () => {
+test('AUTO and MANUAL Enrollment both use the shared Kiosk camera', () => {
     const js = read('public/js/face_enrollment.js');
-    assert.match(js, /setCamera\(true\);/);
-    assert.match(js, /face_camera_frame/);
+    assert.match(js, /action=man-hinh-cham-cong&device_id/);
+    assert.match(js, /await beginEnrollment\(selectedMode, terminalWindow\)/);
     assert.doesNotMatch(js, /new VideoCapture|VideoCapture\(/);
 });
 
 test('camera failure surface gives a clear user message and preserves retry support', () => {
     const js = read('public/js/face_enrollment.js');
-    assert.match(js, /Không thể nhận hình ảnh từ camera \(\$\{response\.status\}\)/);
-    assert.match(js, /Camera chưa sẵn sàng\. Hãy thử kết nối lại/);
+    assert.match(js, /Không thể bắt đầu đăng ký\. Vui lòng thử lại/);
+    assert.match(js, /setSetupLocked\(false\);[\s\S]*?feedback\.textContent = message/);
     assert.match(js, /payload\.message/);
-    assert.match(read('View/employees/form.php'), /Thử lại kết nối camera/);
+    assert.match(read('View/employees/form.php'), /Mở màn hình chấm công/);
 });
 test('AUTO polling has a defined idempotent stop/start lifecycle', () => {
     const js = read('public/js/face_enrollment.js');

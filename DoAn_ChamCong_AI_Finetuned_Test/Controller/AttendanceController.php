@@ -5,7 +5,8 @@ require_once __DIR__ . '/../Model/BO/AttendanceBO.php';
 require_once __DIR__ . '/../Service/AttendanceTimePolicy.php';
 require_once __DIR__ . '/../Model/BO/ScanHistoryBO.php';
 require_once __DIR__ . '/AuthController.php';
-require_once __DIR__ . '/ManualAttendanceController.php';
+require_once __DIR__ . '/../Service/ManualAttendanceService.php';
+require_once __DIR__ . '/../Security/CsrfToken.php';
 require_once __DIR__ . '/../Service/AttendanceService.php';
 require_once __DIR__ . '/../Model/BO/WorkSessionReportBO.php';
 require_once __DIR__ . '/../Service/CameraFrameClient.php';
@@ -159,8 +160,9 @@ final class AttendanceController
 
         $isDaily = $fromDate === $toDate;
         $pageTitle = 'Chấm công';
-        [$manualEnabled,$manualAudit,$manualCsrf] = $workSessionLedgerActive
-            ? ManualAttendanceController::display($attendanceRows) : [false,[],''];
+        [$manualEnabled,$manualAudit] = $workSessionLedgerActive
+            ? ManualAttendanceService::displayMetadata($attendanceRows) : [false,[]];
+        $manualCsrf = $manualEnabled ? CsrfToken::token() : '';
         $manualNow = (new DateTimeImmutable('now', new DateTimeZone('Asia/Ho_Chi_Minh')))->format('Y-m-d H:i:s');
         $manualNotice = $_SESSION['manual_attendance_notice'] ?? null;
         unset($_SESSION['manual_attendance_notice']);

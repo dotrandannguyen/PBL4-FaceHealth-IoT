@@ -7,6 +7,7 @@
     const sampleCount = Number(root.dataset.faceCount || 0);
     const section = root.closest('.face-management');
     const startButton = section.querySelector('[data-face-start]');
+    const beginButton = root.querySelector('[data-face-begin]');
     const dialogCloseButton = root.querySelector('[data-face-dialog-close]');
     const deleteButton = section.querySelector('[data-face-delete]');
     const deviceSelect = section.querySelector('[data-face-device]');
@@ -51,6 +52,13 @@
     let enrollmentSessionOpen = false;
     let startRequestPending = false;
     let completeBusy = false;
+
+    const selectedDevice = () => String(deviceSelect?.value || root.dataset.deviceId || '');
+    const setSetupLocked = (locked) => {
+        beginButton.hidden = locked;
+        if (modeSelect) modeSelect.disabled = locked;
+        if (deviceSelect) deviceSelect.disabled = locked || !selectedDevice();
+    };
 
     const stopPosePolling = () => {
         running = false;
@@ -267,7 +275,7 @@
                 captureButton.hidden = true;
                 manualFallbackButton.hidden = false;
                 completeButton.hidden = true;
-                feedback.textContent = 'Tự động đã tạm dừng. Hướng dẫn và khung hình đang ở Kiosk; Admin có thể tiếp tục bằng cách chụp thủ công.';
+                feedback.textContent = 'Tự động đã tạm dừng. Nếu chọn chụp tay, phiên mới sẽ bắt đầu từ mẫu đầu tiên.';
                 return;
             }
 
@@ -317,14 +325,16 @@
 
     const beginEnrollment = async (mode, terminalWindow = null) => {
         activeMode = mode;
-        const deviceId = root.dataset.deviceId || deviceSelect?.value || '';
+        const deviceId = selectedDevice();
+        if (!/^[1-9]\d*$/.test(deviceId)) throw new Error('Camera chưa được cấu hình.');
         const { response, payload } = await post('face_enrollment_start', {
             mode,
             device_id: deviceId,
         });
         if (!response.ok || !payload.success) throw new Error(friendlyMessage(payload.message, 'Không thể bắt đầu đăng ký. Vui lòng thử lại.'));
         enrollmentSessionOpen = true;
-        terminalLink.href = `/?action=man-hinh-cham-cong&device_id=${encodeURIComponent(deviceId)}`;
+        setSetupLocked(true);
+        terminalLink.href = `/?action=man-hinh-cham-cong&device_id=${encodeURIComponent(payload.device_id ?? deviceId)}`;
         terminalLink.hidden = false;
         if (terminalWindow && !terminalWindow.closed) {
             terminalWindow.location = terminalLink.href;
@@ -346,16 +356,23 @@
         startPosePolling(mode);
     };
 
-    startButton.addEventListener('click', async () => {
+    startButton.addEventListener('click', () => {
+        if (!enrollmentSessionOpen && !startRequestPending) setSetupLocked(false);
+        if (!root.open) root.showModal();
+    });
+    beginButton.addEventListener('click', async () => {
+        if (startRequestPending || enrollmentSessionOpen) return;
         if (sampleCount > 0 && !window.confirm('Mẫu khuôn mặt cũ sẽ được giữ nguyên cho đến khi đủ 5 mẫu mới và lưu thành công. Bắt đầu đăng ký lại?')) {
             return;
         }
         startButton.disabled = true;
+        beginButton.disabled = true;
         startRequestPending = true;
         if (dialogCloseButton) dialogCloseButton.disabled = true;
         const selectedMode = modeSelect?.value || 'AUTO';
-        if (!root.open) root.showModal();
-        const terminalWindow = window.open('about:blank', `attendance-terminal-${root.dataset.deviceId || 'device'}`);
+        const deviceId = selectedDevice();
+        const terminalWindow = /^[1-9]\d*$/.test(deviceId)
+            ? window.open('about:blank', `attendance-terminal-${deviceId}`) : null;
         try {
             showResult('Đang mở Kiosk để kết nối camera. Lần mở đầu có thể mất vài giây.', 'info');
             await beginEnrollment(selectedMode, terminalWindow);
@@ -372,11 +389,13 @@
                 showResult(`Phiên đăng ký đã bắt đầu; đang khôi phục theo dõi. ${message}`, 'warning');
             } else {
                 if (terminalWindow && !terminalWindow.closed) terminalWindow.close();
-                if (root.open) root.close();
-                showResult(message, 'error');
+                setSetupLocked(false);
+                setGuideState('fail');
+                feedback.textContent = message;
             }
         } finally {
             startRequestPending = false;
+            beginButton.disabled = false;
             if (dialogCloseButton) dialogCloseButton.disabled = false;
             startButton.disabled = false;
         }
@@ -407,17 +426,24 @@
     });
 
     manualFallbackButton.addEventListener('click', async () => {
+        if (captured > 0 && !window.confirm('Chụp tay sẽ bắt đầu lại từ mẫu đầu tiên và bỏ các mẫu tạm của phiên này. Anh/chị có muốn tiếp tục?')) return;
         manualFallbackButton.disabled = true;
         try {
             await cancelOpenEnrollmentSession();
             modeSelect.value = 'MANUAL';
             await beginEnrollment('MANUAL');
         } catch (error) {
-            const reviewRequired = error.duplicateCheck?.status === 'REVIEW_REQUIRED';
-            showResult(
-                friendlyMessage(error.message, 'Không thể lưu ảnh khuôn mặt. Các ảnh đã chụp vẫn được giữ để thử lại.'),
-                reviewRequired ? 'warning' : 'error'
-            );
+            const message = friendlyMessage(error.message, 'Chưa thể bắt đầu chụp tay. Vui lòng thử lại.');
+            if (!enrollmentSessionOpen) {
+                captured = 0;
+                renderStep();
+                terminalLink.hidden = true;
+                manualFallbackButton.hidden = true;
+                cancelButton.hidden = true;
+                setSetupLocked(false);
+            }
+            setGuideState('fail');
+            feedback.textContent = message;
         } finally {
             manualFallbackButton.disabled = false;
         }
@@ -483,14 +509,23 @@
             } else {
                 completeButton.disabled = !canSaveCurrentBatch();
             }
-            showResult(friendlyMessage(error.message, 'Không thể lưu ảnh khuôn mặt. Các ảnh đã chụp vẫn được giữ để thử lại.'), 'error');
+            const message = friendlyMessage(error.message, 'Không thể lưu ảnh khuôn mặt. Các ảnh đã chụp vẫn được giữ để thử lại.');
+            if (!error.duplicateCheck) {
+                setGuideState('fail');
+                feedback.textContent = message;
+            }
+            showResult(message, 'error');
         } finally {
             completeBusy = false;
         }
     });
 
     if (dialogCloseButton) {
-        dialogCloseButton.addEventListener('click', () => cancelButton.click());
+        dialogCloseButton.addEventListener('click', () => {
+            if (startRequestPending) return;
+            if (enrollmentSessionOpen) cancelButton.click();
+            else if (root.open) root.close();
+        });
     }
     root.addEventListener('cancel', (event) => {
         event.preventDefault();
@@ -508,11 +543,14 @@
     });
 
     cancelButton.addEventListener('click', async () => {
+        const wasPolling = running;
         stopPosePolling();
         try {
             await cancelOpenEnrollmentSession({ discardCompleted: true });
         } catch (error) {
-            showResult(`${friendlyMessage(error.message, 'Không thể hủy phiên đăng ký.')} Hãy thử lại.`, 'error');
+            if (wasPolling && enrollmentSessionOpen) startPosePolling(activeMode);
+            setGuideState('fail');
+            feedback.textContent = `${friendlyMessage(error.message, 'Không thể hủy phiên đăng ký.')} Hãy thử lại.`;
             return;
         }
         if (root.open) root.close();
@@ -565,6 +603,8 @@
             if (payload.state === 'IDLE' || (restoredCount === 0 && payload.state !== 'ENROLLING')) return;
 
             activeMode = mode;
+            if (modeSelect) modeSelect.value = mode;
+            setSetupLocked(true);
             captured = restoredCount;
             enrollmentSessionOpen = true;
             if (!root.open) root.showModal();
@@ -572,7 +612,7 @@
                 cancelButton.hidden = false;
             captureButton.hidden = true;
             manualFallbackButton.hidden = true;
-            terminalLink.href = `/?action=man-hinh-cham-cong&device_id=${encodeURIComponent(root.dataset.deviceId || deviceSelect?.value || '')}`;
+            terminalLink.href = `/?action=man-hinh-cham-cong&device_id=${encodeURIComponent(payload.device_id ?? selectedDevice())}`;
             terminalLink.hidden = false;
             renderStep();
             showCapturedThumbnails(0, captured, true);

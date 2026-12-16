@@ -37,19 +37,53 @@
 
   const employeeSearch = document.getElementById('shift-employee-search');
   const employeeSelect = document.getElementById('shift-employee');
-  if (employeeSearch && employeeSelect && !employeeSelect.disabled) {
-    employeeSearch.addEventListener('input', () => {
+  const employeeFilter = document.getElementById('shift-employee-filter');
+  const employeeEmpty = document.getElementById('shift-employee-filter-empty');
+  if (employeeSearch && employeeSelect && employeeFilter && !employeeSelect.disabled) {
+    const options = Array.from(employeeSelect.options);
+    const filterEmployees = () => {
+      const selected = employeeSelect.value;
       const query = normalize(employeeSearch.value);
-      Array.from(employeeSelect.options).forEach((option) => {
-        if (!option.value) {
-          option.hidden = false;
-          return;
-        }
-        option.hidden = Boolean(query)
-          && !option.selected
-          && !normalize(option.textContent).includes(query);
-      });
-    });
+      const matches = new Set(options.filter((option) => option.value && normalize(option.textContent).includes(query)));
+      const shown = options.filter((option) => !option.value || option.value === selected || matches.has(option));
+      // Keep the selected employee across filtering, and let the browser handle keyboard and validation.
+      employeeSelect.replaceChildren(...shown);
+      employeeSelect.value = selected;
+      if (employeeEmpty) employeeEmpty.hidden = !query || matches.size !== 0;
+    };
+    employeeFilter.hidden = false;
+    employeeSearch.addEventListener('input', filterEmployees);
+  }
+
+  const copyForm = document.getElementById('shift-copy-preview-form');
+  const copyPreview = document.getElementById('shift-copy-preview');
+  const sourceWeek = document.getElementById('source-week');
+  const targetWeek = document.getElementById('target-week');
+  if (copyForm && sourceWeek && targetWeek) {
+    const validateWeeks = (suggestNext = false) => {
+      const day = new Date(sourceWeek.value ? sourceWeek.value + 'T00:00:00Z' : NaN);
+      const parsed = !Number.isNaN(day.valueOf());
+      const monday = parsed && day.getUTCDay() === 1;
+      sourceWeek.setCustomValidity(parsed && !monday ? 'Chọn ngày thứ Hai của tuần nguồn.' : '');
+      if (!monday) {
+        targetWeek.setCustomValidity('');
+        return;
+      }
+      day.setUTCDate(day.getUTCDate() + 7);
+      const next = day.toISOString().slice(0, 10);
+      if (suggestNext) targetWeek.value = next;
+      targetWeek.setCustomValidity(targetWeek.value && targetWeek.value !== next ? 'Tuần đích phải là tuần ngay sau tuần nguồn.' : '');
+    };
+    const updateCopyPreview = (suggestNext = false) => {
+      validateWeeks(suggestNext);
+      if (copyPreview) {
+        copyPreview.hidden = sourceWeek.value !== sourceWeek.defaultValue || targetWeek.value !== targetWeek.defaultValue;
+      }
+    };
+    sourceWeek.addEventListener('input', () => updateCopyPreview());
+    sourceWeek.addEventListener('change', () => updateCopyPreview(true));
+    targetWeek.addEventListener('input', () => updateCopyPreview());
+    updateCopyPreview();
   }
 
   const bulkSearch = document.getElementById('bulk-employee-search');

@@ -89,10 +89,21 @@ final class MyController
                         $this->my->findAttendanceHistory($employeeId, $fromDate, $toDate, PHP_INT_MAX, 0),
                         static fn(array $row): bool => MonthlyAttendanceSummary::inRange($row, $fromDate, $toDate)
                     ));
-                    $monthlySummary = MonthlyAttendanceSummary::build($monthRows, $fromDate, $toDate);
+                    $calendar = MonthlyAttendanceSummary::forEmployee(
+                        MonthlyAttendanceSummary::applicationExclusions($fromDate, $toDate, $employeeId),
+                        $employeeId
+                    );
+                    $monthlySummary = MonthlyAttendanceSummary::build($monthRows, $fromDate, $toDate, null, $calendar);
                     $totalRows = count($monthRows);
                     $page = min($page, max(1, (int)ceil($totalRows / self::PAGE_SIZE)));
                     $attendanceRows = array_slice($monthRows, ($page - 1) * self::PAGE_SIZE, self::PAGE_SIZE);
+                    foreach ($attendanceRows as &$monthRow) {
+                        $calendarStatus = MonthlyAttendanceSummary::noPunchStatus($monthRow, $calendar);
+                        if ($calendarStatus !== null) {
+                            $monthRow['Statuses'] = ['entry' => $calendarStatus, 'exit' => '—', 'overall' => $calendarStatus];
+                        }
+                    }
+                    unset($monthRow);
                 } else {
                     $totalRows = $this->my->countAttendanceHistory($employeeId, $fromDate, $toDate);
                     $page = min($page, max(1, (int)ceil($totalRows / self::PAGE_SIZE)));

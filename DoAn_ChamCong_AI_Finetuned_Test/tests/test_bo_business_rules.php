@@ -47,8 +47,9 @@ $shift->createShift(' Ca sáng ', '08:00', '17:00');
 $shift->bulkAssign([5, '5', 3], 1, '2026-12-07', '2026-12-13', [1, 2, 3, 4, 5]);
 $throws(static fn() => $shift->bulkAssign([1], 1, '2026-12-14', '2026-12-07', [1]), 'Shift BO rejects reversed date ranges.');
 $throws(static fn() => $shift->copyWeek('2026-12-08', '2026-12-15'), 'Shift BO requires Monday week anchors.');
-$throws(static fn() => $shift->createShift('Ca đêm', '23:00', '06:00'), 'Shift BO rejects unsupported same-day overnight shifts.');
-$assert(count($shiftDao->calls) === 2, 'Invalid shift commands do not reach DAO.');
+$assert($shift->createShift('Ca đêm', '23:00', '06:00'), 'Shift BO accepts a valid overnight shift.');
+$throws(static fn() => $shift->createShift('Ca rỗng', '23:00', '23:00'), 'Shift BO rejects a zero-duration shift.');
+$assert(count($shiftDao->calls) === 3, 'Invalid shift commands do not reach DAO.');
 
 $faceDao = new BusinessRuleDaoSpy();
 $faces = new FaceEmbeddingBO($faceDao);

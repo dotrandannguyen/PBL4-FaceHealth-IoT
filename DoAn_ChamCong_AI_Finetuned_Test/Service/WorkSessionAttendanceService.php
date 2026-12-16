@@ -1,8 +1,10 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/../Model/DAO/WorkSessionDAO.php';
+require_once __DIR__ . '/../Model/DAO/AttendanceRuntimeDAO.php';
 require_once __DIR__ . '/WorkSessionPlanner.php';
 require_once __DIR__ . '/AttendanceTimePolicy.php';
+require_once __DIR__ . '/LeaveSchedulePolicy.php';
 
 final class WorkSessionAttendanceService
 {
@@ -18,14 +20,9 @@ final class WorkSessionAttendanceService
         $ownsTransaction = !$this->pdo->inTransaction();
         $now = ($this->clock ? ($this->clock)() : new DateTimeImmutable('now', $this->timezone))
             ->setTimezone($this->timezone);
-        $lockName = null;
-        if ($this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql') {
-            $lockName = 'pbl4_att_' . $employeeId;
-            $query = $this->pdo->prepare('SELECT GET_LOCK(:name,5)');
-            $query->execute(['name' => $lockName]);
-            if ((int)$query->fetchColumn() !== 1) {
-                return $this->error('Một lượt chấm công khác đang được xử lý. Vui lòng thử lại.');
-            }
+        $runtime = new AttendanceRuntimeDAO($this->pdo);
+        if (!$runtime->acquireEmployeeLock($employeeId)) {
+            return $this->error('Một lượt chấm công khác đang được xử lý. Vui lòng thử lại.');
         }
 
         try {
@@ -34,14 +31,25 @@ final class WorkSessionAttendanceService
                 return $this->finish($ownsTransaction, $this->error('Không tìm thấy nhân viên đang làm việc.'));
             }
 
-            $assignments = $dao->assignments(
-                $employeeId,
-                $now->modify('-1 day')->format('Y-m-d'),
-                $now->modify('+1 day')->format('Y-m-d')
-            );
+            $from = $now->modify('-1 day')->format('Y-m-d');
+            $to = $now->modify('+1 day')->format('Y-m-d');
+            $assignments = $dao->assignments($employeeId, $from, $to);
             $sessions = $assignments ? WorkSessionPlanner::sessions($assignments, $dao->mergeGapMinutes()) : [];
+            $exclusions = $sessions ? LeaveManagementService::exclusions($this->pdo, $from, $to, $employeeId) : [];
+            $allowedSessions = [];
             $chosen = null;
+            $blocked = null;
             foreach ($sessions as $candidate) {
+                $reason = LeaveSchedulePolicy::forPlan($exclusions, $employeeId, $candidate);
+                if ($reason !== null) {
+                    if ($now >= $candidate['start']->modify('-' . $this->earlyMinutes . ' minutes') && $now < $candidate['end']) {
+                        $blocked = $reason;
+                    }
+                    continue;
+                }
+                $allowedSessions[] = $candidate;
+            }
+            foreach ($allowedSessions as $candidate) {
                 $start = $candidate['start'];
                 $end = $candidate['end'];
                 if ($now < $start->modify('-' . $this->earlyMinutes . ' minutes') || $now >= $end) continue;
@@ -116,8 +124,11 @@ final class WorkSessionAttendanceService
             }
 
             if ($chosen === null) {
+                if ($blocked !== null && $open === null) {
+                    return $this->finish($ownsTransaction, $this->error($blocked));
+                }
                 if ($intent === 'AUTO') {
-                    foreach ($sessions as $candidate) {
+                    foreach ($allowedSessions as $candidate) {
                         if ($now < $candidate['start']->modify('-' . $this->earlyMinutes . ' minutes')) {
                             return $this->finish($ownsTransaction, [
                                 'action' => 'waiting',
@@ -163,13 +174,10 @@ final class WorkSessionAttendanceService
             error_log('Work-session attendance failed: ' . $exception->getMessage());
             return $this->error('Không thể ghi chấm công phiên. Vui lòng thử lại hoặc báo quản lý.');
         } finally {
-            if ($lockName !== null) {
-                try {
-                    $query = $this->pdo->prepare('SELECT RELEASE_LOCK(:name)');
-                    $query->execute(['name' => $lockName]);
-                } catch (Throwable) {
-                    // The MySQL connection also releases its advisory lock on close.
-                }
+            try {
+                $runtime->releaseEmployeeLock($employeeId);
+            } catch (Throwable) {
+                // The MySQL connection also releases its advisory lock on close.
             }
         }
     }

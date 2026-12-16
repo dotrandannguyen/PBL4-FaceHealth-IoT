@@ -13,7 +13,9 @@ test('employee form hides role and reveals password confirmation only for a new 
     const css = read('public/css/app.css');
     assert.doesNotMatch(view, /id="employee-role"|>Vai trò<|gán vai trò từ danh mục hệ thống/i);
     assert.match(view, /data-password-confirmation[^>]*data-has-error/);
-    assert.match(view, /\? '' : 'hidden'/);
+    assert.doesNotMatch(view, /data-password-confirmation[^\n]*\? '' : 'hidden'/);
+    assert.match(view, /\$needsPassword \|\| isset\(\$errors\['XacNhanMatKhau'\]\)/);
+    assert.match(script, /confirmation\.setCustomValidity/);
     assert.match(view, /Để trống để giữ mật khẩu hiện tại/);
     assert.match(script, /password\.addEventListener\('input', updateConfirmationVisibility\)/);
     assert.match(script, /confirmation\.required = visible/);

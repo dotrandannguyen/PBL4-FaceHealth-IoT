@@ -29,11 +29,11 @@ $csvUrl = '/?' . http_build_query(['action' => 'monthly_attendance', 'month' => 
                 <table class="employee-table data-table">
                     <caption class="visually-hidden">Chấm công theo từng nhân viên trong tháng <?= $h($month) ?></caption>
                     <thead><tr>
-                        <th scope="col">Mã nhân viên</th><th scope="col">Nhân viên</th><th scope="col">Ngày có đủ lượt</th><th scope="col">Giờ làm</th><th scope="col">Tăng ca</th><th scope="col">Đi trễ</th><th scope="col">Về sớm</th><th scope="col">Vắng ca</th>
+                        <th scope="col">Mã nhân viên</th><th scope="col">Nhân viên</th><th scope="col">Ngày có đủ lượt</th><th scope="col">Giờ làm</th><th scope="col">Tăng ca</th><th scope="col">Đi trễ</th><th scope="col">Về sớm</th><th scope="col">Nghỉ chung (ngày)</th><th scope="col">Nghỉ phép (ngày)</th><th scope="col">Vắng ca</th>
                     </tr></thead>
                     <tbody>
                     <?php if ($report === []): ?>
-                        <tr><td colspan="8"><div class="empty-state">Không có nhân viên phù hợp.</div></td></tr>
+                        <tr><td colspan="10"><div class="empty-state">Không có nhân viên phù hợp.</div></td></tr>
                     <?php else: foreach ($report as $row): $t = $row['totals']; ?>
                         <tr>
                             <td data-label="Mã nhân viên"><?= $h($row['code']) ?></td>
@@ -43,6 +43,8 @@ $csvUrl = '/?' . http_build_query(['action' => 'monthly_attendance', 'month' => 
                             <td data-label="Tăng ca"><?= $h(MonthlyAttendanceSummary::formatDuration($t['overtime_seconds'])) ?></td>
                             <td data-label="Đi trễ"><?= (int)$t['late'] ?></td>
                             <td data-label="Về sớm"><?= (int)$t['early'] ?></td>
+                            <td data-label="Nghỉ chung (ngày)"><?= (int)$t['holidays'] ?></td>
+                            <td data-label="Nghỉ phép (ngày)"><?= (int)$t['leave_days'] ?></td>
                             <td data-label="Vắng ca"><?= (int)$t['absent'] ?></td>
                         </tr>
                     <?php endforeach; endif; ?>

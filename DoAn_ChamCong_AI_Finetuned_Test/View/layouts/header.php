@@ -4,7 +4,7 @@ $isAdminShell = $authenticated
     && ($_SESSION['is_admin'] ?? false) === true
     && ($pageTitle ?? '') !== 'Đăng nhập';
 $activeAction = (string)($_GET['action'] ?? 'index');
-$isEmployeeShell = $authenticated && ($_SESSION['is_admin'] ?? false) !== true && $activeAction === 'my';
+$isEmployeeShell = $authenticated && ($_SESSION['is_admin'] ?? false) !== true && in_array($activeAction, ['my', 'leave'], true);
 $employeeHeaderId = filter_var($_SESSION['ma_nv'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
 $employeeTabs = [
     'today' => ['Hôm nay', '<rect x="3.5" y="5" width="17" height="16" rx="2"/><path d="M7.5 3v4M16.5 3v4M4 9.5h16m-12 5h4"/>'],
@@ -26,6 +26,7 @@ $adminTopbarTitle ??= match ($activeAction) {
     'create' => 'Thêm nhân viên',
     'edit' => 'Sửa nhân viên',
     'devices' => 'Thiết bị',
+    'leave' => $isAdminShell ? 'Nghỉ & yêu cầu' : 'Yêu cầu của tôi',
     default => null,
 };
 $adminInitials = (static function (string $name): string {
@@ -49,6 +50,9 @@ $assetVersion = static fn(string $path): int => is_file(__DIR__ . '/../../' . $p
     <link rel="stylesheet" href="/public/css/app.css?v=<?= $assetVersion('public/css/app.css') ?>">
     <link rel="stylesheet" href="/public/css/theme.css?v=<?= $assetVersion('public/css/theme.css') ?>">
     <link rel="stylesheet" href="/public/css/pbl4-design.css?v=<?= $assetVersion('public/css/pbl4-design.css') ?>">
+    <?php if ($activeAction === 'leave'): ?>
+    <link rel="stylesheet" href="/public/css/leave.css?v=<?= $assetVersion('public/css/leave.css') ?>">
+    <?php endif; ?>
 </head>
 <body class="<?= $isAdminShell ? 'admin-page' : ($isEmployeeShell ? 'employee-page' : (($pageTitle ?? '') === 'Đăng nhập' ? 'login-page' : 'account-page')) ?>">
 <?php if ($isAdminShell || $isEmployeeShell): ?>
@@ -84,11 +88,14 @@ $assetVersion = static fn(string $path): int => is_file(__DIR__ . '/../../' . $p
             <a class="sidebar-link <?= in_array($activeAction, ['monitoring', 'health'], true) ? 'is-active' : '' ?>" href="/?action=monitoring" <?= in_array($activeAction, ['monitoring', 'health'], true) ? 'aria-current="page"' : '' ?>>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.2-6 4.1 12 2.3-6H21"/></svg><span>Sức khỏe</span>
             </a>
-            <?php else: foreach ($employeeTabs as $tabKey => [$tabLabel, $tabIcon]): $tabIsActive = ($activeTab ?? 'today') === $tabKey; ?>
+            <?php else: foreach ($employeeTabs as $tabKey => [$tabLabel, $tabIcon]): $tabIsActive = $activeAction === 'my' && ($activeTab ?? 'today') === $tabKey; ?>
             <a class="sidebar-link<?= $tabIsActive ? ' is-active' : '' ?>" href="/?action=my&amp;tab=<?= $tabKey ?>" aria-label="<?= htmlspecialchars($tabLabel, ENT_QUOTES, 'UTF-8') ?>" <?= $tabIsActive ? 'aria-current="page"' : '' ?>>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><?= $tabIcon ?></svg><span><?= htmlspecialchars($tabLabel, ENT_QUOTES, 'UTF-8') ?></span>
             </a>
             <?php endforeach; endif; ?>
+            <a class="sidebar-link<?= $activeAction === 'leave' ? ' is-active' : '' ?>" href="/?action=leave&amp;tab=requests" <?= $activeAction === 'leave' ? 'aria-current="page"' : '' ?>>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 3v4m8-4v4M4 9h16m-11 5 2 2 4-4"/></svg><span><?= $isAdminShell ? 'Nghỉ &amp; yêu cầu' : 'Yêu cầu của tôi' ?></span>
+            </a>
         </nav>
         <div class="sidebar-bottom">
             <?php if ($isAdminShell): ?>

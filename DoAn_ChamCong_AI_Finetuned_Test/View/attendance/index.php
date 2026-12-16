@@ -82,7 +82,7 @@ $pageUrl = static fn(int $targetPage): string => '/?' . http_build_query($pagina
             </div>
         </form>
 
-    <?php if ($workSessionLedgerActive && is_array($attendanceSummary)): ?>
+    <?php if (($workSessionLedgerActive ?? false) && is_array($attendanceSummary ?? null)): ?>
         <div class="workspace-kpi-strip work-session-kpi" aria-label="Tổng hợp phiên làm việc">
             <div><span>Người được phân ca</span><strong><?= (int)$attendanceSummary['assigned_people'] ?></strong></div>
             <div><span>Đúng giờ</span><strong><?= (int)$attendanceSummary['on_time'] ?></strong></div>

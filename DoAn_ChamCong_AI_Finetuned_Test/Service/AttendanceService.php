@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../Model/BO/AttendanceBO.php';
 require_once __DIR__ . '/AttendanceTimePolicy.php';
 require_once __DIR__ . '/../Model/DAO/WorkSessionDAO.php';
+require_once __DIR__ . '/../Model/DAO/AttendanceRuntimeDAO.php';
 require_once __DIR__ . '/WorkSessionAttendanceService.php';
 
 final class AttendanceService
@@ -49,15 +50,9 @@ final class AttendanceService
         $now = $this->clock === null ? new DateTimeImmutable('now', $this->timezone) : ($this->clock)();
         $now = $now->setTimezone($this->timezone);
         $today = $now->format('Y-m-d');
-        $lockName = null;
-        if ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql') {
-            // One lock per employee also serializes check-in/out across midnight.
-            $lockName = 'pbl4_att_' . $employeeId;
-            $lock = $pdo->prepare('SELECT GET_LOCK(:lock_name, 5)');
-            $lock->execute(['lock_name' => $lockName]);
-            if ((int)$lock->fetchColumn() !== 1) {
-                return $this->error('Một lượt chấm công khác đang được xử lý. Vui lòng thử lại.');
-            }
+        $runtime = new AttendanceRuntimeDAO($pdo);
+        if (!$runtime->acquireEmployeeLock($employeeId)) {
+            return $this->error('Một lượt chấm công khác đang được xử lý. Vui lòng thử lại.');
         }
 
         try {
@@ -170,10 +165,8 @@ final class AttendanceService
             error_log('Attendance write rejected after exception: ' . $exception->getMessage());
             return $this->fail($pdo, $ownsTransaction, 'Không thể ghi chấm công. Vui lòng thử lại hoặc báo quản lý.');
         } finally {
-            if ($lockName !== null) {
-                try { $release = $pdo->prepare('SELECT RELEASE_LOCK(:lock_name)'); $release->execute(['lock_name' => $lockName]); }
-                catch (Throwable $exception) { error_log('Attendance advisory lock release failed: ' . $exception->getMessage()); }
-            }
+            try { $runtime->releaseEmployeeLock($employeeId); }
+            catch (Throwable $exception) { error_log('Attendance advisory lock release failed: ' . $exception->getMessage()); }
         }
     }
 

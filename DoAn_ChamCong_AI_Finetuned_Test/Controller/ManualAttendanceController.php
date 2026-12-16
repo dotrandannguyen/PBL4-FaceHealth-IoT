@@ -6,30 +6,6 @@ require_once __DIR__ . '/../Service/ManualAttendanceService.php';
 
 final class ManualAttendanceController
 {
-    public static function display(array $rows): array
-    {
-        try {
-            $pdo=Database::getConnection();
-            if (!ManualAttendanceService::available($pdo)) return [false,[],''];
-            $ids=array_values(array_unique(array_filter(array_map(static fn(array $row):int=>(int)($row['MaPhien']??0),$rows))));
-            $audit=[];
-            if ($ids!==[]) {
-                $slots=implode(',',array_fill(0,count($ids),'?'));
-                $q=$pdo->prepare("SELECT MaPhien,BoSungVao,BoSungRa FROM PhienChamCong WHERE MaPhien IN ($slots)");
-                $q->execute($ids);
-                foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
-                    foreach (['in'=>'BoSungVao','out'=>'BoSungRa'] as $kind=>$column) {
-                        if (is_string($r[$column])) $audit[(int)$r['MaPhien']][$kind]=json_decode($r[$column],true);
-                    }
-                }
-            }
-            return [true,$audit,CsrfToken::token()];
-        } catch (Throwable $e) {
-            error_log('Manual attendance metadata read failed.');
-            return [false,[],''];
-        }
-    }
-
     public function store(): void
     {
         AuthController::requireAdmin();
@@ -45,8 +21,7 @@ final class ManualAttendanceController
         $start=$input('planned_start');
         try {
             if ($employee===false || $actor===false || $id===false) throw new DomainException('Không tìm thấy ca cần bổ sung.');
-            Database::assertFineTunedCloneConnection();
-            (new ManualAttendanceService(Database::getConnection()))->add($employee,$start,$id,$input('kind'),$input('time'),$input('reason'),$actor);
+            ManualAttendanceService::forApplicationWrites()->add($employee,$start,$id,$input('kind'),$input('time'),$input('reason'),$actor);
             $_SESSION['manual_attendance_notice']=['ok'=>true,'text'=>'Đã lưu lượt chấm công bổ sung.'];
         } catch (DomainException $e) {
             $_SESSION['manual_attendance_notice']=['ok'=>false,'text'=>$e->getMessage()];

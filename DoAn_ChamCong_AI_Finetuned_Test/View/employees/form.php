@@ -5,6 +5,7 @@ $employeeId = $isEdit ? (int)$employee['MaNV'] : null;
 $employeeName = $values['HoTen'] ?? ($employee['HoTen'] ?? '');
 $employeeUsername = $values['TenDangNhap'] ?? ($employee['TenDangNhap'] ?? '');
 $employeeHasAccount = (bool)($employee['HasAccount'] ?? false);
+$needsPassword = !$isEdit || (!$employeeHasAccount && $employeeUsername !== '');
 $formAction = $isEdit ? '/?action=update&amp;id=' . $employeeId : '/?action=store';
 $h = static fn(mixed $value): string => htmlspecialchars((string)($value ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 ?>
@@ -65,14 +66,16 @@ $h = static fn(mixed $value): string => htmlspecialchars((string)($value ?? ''),
                 </div>
 
                 <div class="form-field">
-                    <label for="employee-password"><?= $employeeHasAccount ? 'Mật khẩu mới' : 'Mật khẩu' ?><?= (!$isEdit || (!$employeeHasAccount && $employeeUsername !== '')) ? ' *' : '' ?></label>
+                    <label for="employee-password"><?= $employeeHasAccount ? 'Mật khẩu mới' : 'Mật khẩu' ?><?= $needsPassword ? ' *' : '' ?></label>
                     <input
                         id="employee-password"
                         name="MatKhau"
                         type="password"
                         minlength="8"
                         autocomplete="new-password"
-                        <?= (!$isEdit || (!$employeeHasAccount && $employeeUsername !== '')) ? 'required' : '' ?>
+                        data-password-required="<?= !$isEdit ? 'true' : 'false' ?>"
+                        data-required-for-username="<?= $isEdit && !$employeeHasAccount ? 'true' : 'false' ?>"
+                        <?= $needsPassword ? 'required' : '' ?>
                         aria-invalid="<?= isset($errors['MatKhau']) ? 'true' : 'false' ?>"
                         <?= isset($errors['MatKhau']) ? 'aria-describedby="employee-password-error"' : '' ?>
                     >
@@ -80,15 +83,15 @@ $h = static fn(mixed $value): string => htmlspecialchars((string)($value ?? ''),
                     <?php if ($employeeHasAccount): ?><small>Để trống để giữ mật khẩu hiện tại.</small><?php endif; ?>
                 </div>
 
-                <div class="form-field" data-password-confirmation data-required="true" data-has-error="<?= isset($errors['XacNhanMatKhau']) ? 'true' : 'false' ?>" <?= isset($errors['XacNhanMatKhau']) ? '' : 'hidden' ?>>
-                    <label for="employee-password-confirm">Xác nhận mật khẩu mới <span data-password-confirm-indicator aria-hidden="true" hidden>*</span></label>
+                <div class="form-field" data-password-confirmation data-required="true" data-has-error="<?= isset($errors['XacNhanMatKhau']) ? 'true' : 'false' ?>">
+                    <label for="employee-password-confirm"><?= $employeeHasAccount ? 'Xác nhận mật khẩu mới' : 'Xác nhận mật khẩu' ?> <span data-password-confirm-indicator aria-hidden="true" <?= $needsPassword ? '' : 'hidden' ?>>*</span></label>
                     <input
                         id="employee-password-confirm"
                         name="XacNhanMatKhau"
                         type="password"
                         minlength="8"
                         autocomplete="new-password"
-                        <?= isset($errors['XacNhanMatKhau']) ? 'required' : '' ?>
+                        <?= $needsPassword || isset($errors['XacNhanMatKhau']) ? 'required' : '' ?>
                         aria-invalid="<?= isset($errors['XacNhanMatKhau']) ? 'true' : 'false' ?>"
                         <?= isset($errors['XacNhanMatKhau']) ? 'aria-describedby="employee-password-confirm-error"' : '' ?>
                     >
@@ -203,9 +206,10 @@ $h = static fn(mixed $value): string => htmlspecialchars((string)($value ?? ''),
                         <figure data-pose-thumb="down"><img alt="Ảnh tạm cúi xuống"><figcaption>Cúi xuống</figcaption></figure>
                     </div>
                     <div class="face-enrollment-actions">
+                        <button class="button button--primary" type="button" data-face-begin>Bắt đầu thu mẫu</button>
                         <button class="button button--secondary" type="button" data-face-cancel hidden>Hủy phiên</button>
                         <button class="button button--secondary" type="button" data-face-capture hidden>Chụp pose hiện tại</button>
-                        <button class="button button--secondary" type="button" data-face-manual-fallback hidden>Tiếp tục chụp từng hướng</button>
+                        <button class="button button--secondary" type="button" data-face-manual-fallback hidden>Chụp tay từ đầu</button>
                         <a class="button button--secondary" data-face-terminal-link target="_blank" rel="noopener" hidden>Mở màn hình chấm công</a>
                         <button class="button button--primary" type="button" data-face-complete disabled hidden>Lưu 5 mẫu</button>
                     </div>
@@ -227,7 +231,7 @@ $h = static fn(mixed $value): string => htmlspecialchars((string)($value ?? ''),
         </dialog>
     <?php endif; ?>
 </main>
-<script src="/public/js/employee_form.js" defer></script>
+<script src="/public/js/employee_form.js?v=<?= $assetVersion('public/js/employee_form.js') ?>" defer></script>
 <?php if ($isEdit): ?>
     <script src="/public/js/enrollment_ui_helpers.js" defer></script>
     <script src="/public/js/face_enrollment.js?v=<?= (int)filemtime(__DIR__ . '/../../public/js/face_enrollment.js') ?>" defer></script>

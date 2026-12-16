@@ -8,6 +8,7 @@ require_once __DIR__ . '/../Model/DeviceModel.php';
 require_once __DIR__ . '/../Service/AttendanceCameraBinding.php';
 require_once __DIR__ . '/../Security/CsrfToken.php';
 require_once __DIR__ . '/../Service/KioskAttendanceService.php';
+require_once __DIR__ . '/../Service/KioskModelPolicy.php';
 require_once __DIR__ . '/../Service/CameraFrameClient.php';
 require_once __DIR__ . '/../Model/Database/Database.php';
 require_once __DIR__ . '/../Model/BO/FaceEmbeddingBO.php';
@@ -426,14 +427,7 @@ final class KioskController
 
     private function autoPilotEnabled(): bool
     {
-        if (getenv('KIOSK_AUTO_PILOT_ENABLED') !== '1') {
-            return false;
-        }
-        // The kiosk uses the Fine-tuned profile. Preview results must not write attendance.
-        $raw = @file_get_contents(__DIR__ . '/../models/model_profiles.json');
-        $manifest = is_string($raw) ? json_decode($raw, true) : null;
-        return ($manifest['attendance_writes_enabled'] ?? false) === true
-            && ($manifest['profiles']['finetuned']['threshold_status'] ?? '') === 'AI_READY_FOR_ATTENDANCE';
+        return KioskModelPolicy::allowsAutomaticAttendance();
     }
 
     private function requireKioskAccess(): void

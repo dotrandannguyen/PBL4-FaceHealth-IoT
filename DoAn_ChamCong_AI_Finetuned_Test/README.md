@@ -36,3 +36,13 @@ Use the Python test suite under `tests/` and PHP checks under `tests/`. Camera a
 ### Chay PBL4 va xem log trong terminal (Windows)
 
 Tu thu muc goc cua repository, chay `python run_pbl4.py` sau khi cai XAMPP, Python va cau hinh `.env` cua ung dung. Lenh hien thi log goc cua cac dich vu trong cung terminal. `Ctrl+C` chi dung xem log, khong tat cac dich vu.
+
+### Lịch nghỉ, phép năm và yêu cầu nhân viên
+
+- **Cài mới:** dùng schema chính [20 bảng](database/pbl4_finetuned_schema.sql). Không có tài khoản, ảnh hay dữ liệu nhân viên thật.
+- **Nâng cấp bản đang dùng:** sao lưu cấu trúc, rồi chạy [migration thêm 3 bảng](database/leave_management_migration.sql) trên đúng MariaDB của dự án. Không import lại schema cài mới lên CSDL hiện có.
+- **Quản trị → Nghỉ & yêu cầu:** đặt lịch nghỉ chung, tính phép từ mức cơ bản, thâm niên và số tháng đủ điều kiện đã xác nhận; xem và duyệt các yêu cầu.
+- **Nhân viên → Yêu cầu của tôi:** xin nghỉ hoặc chọn phiên ca đã kết thúc để đề nghị bổ sung lượt thiếu. Giờ chấm đã có không bị ghi đè; lịch sử duyệt được lưu.
+- **Tổng hợp công tháng:** nghỉ chung và phép đã duyệt không tính vắng ca. Phân ca tăng ca ngày nghỉ vẫn chấm công nếu được phân.
+
+[Kiến trúc MVC](docs/KIEN_TRUC_MVC.md) mô tả luồng Controller → Service/BO → DAO và View.

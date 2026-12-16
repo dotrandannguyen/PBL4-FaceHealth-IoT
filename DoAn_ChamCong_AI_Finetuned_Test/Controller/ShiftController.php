@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../Model/BO/ShiftBO.php';
 require_once __DIR__ . '/AuthController.php';
 require_once __DIR__ . '/../Security/CsrfToken.php';
+require_once __DIR__ . '/../Service/LeaveSchedulePolicy.php';
 
 final class ShiftController
 {
@@ -299,11 +300,16 @@ final class ShiftController
                 foreach ($targetRows as $row) {
                     $occupied[(int)$row['MaNV']][(string)$row['NgayLamViec']] = true;
                 }
+                $targetEnd = (new DateTimeImmutable($targetWeek))->modify('+6 days')->format('Y-m-d');
+                $exceptions = LeaveManagementService::applicationExclusions($targetWeek, $targetEnd);
                 $skippedRows = [];
                 foreach ($sourceRows as $row) {
                     $date = (new DateTimeImmutable((string)$row['NgayLamViec']))->modify('+7 days')->format('Y-m-d');
-                    if (isset($occupied[(int)$row['MaNV']][$date])) {
-                        $skippedRows[] = ['date' => $date, 'employee' => $row['HoTen'], 'shift' => $row['TenCa']];
+                    $employee = (int)$row['MaNV'];
+                    $reason = isset($occupied[$employee][$date]) ? 'Ngày đích đã có ca'
+                        : LeaveSchedulePolicy::blockingReason($exceptions, $employee, $date, (string)$row['LoaiCa']);
+                    if ($reason !== null) {
+                        $skippedRows[] = ['date' => $date, 'employee' => $row['HoTen'], 'shift' => $row['TenCa'], 'reason' => $reason];
                     }
                 }
                 $_SESSION['shift_copy_preview'] = ['source' => $sourceWeek, 'target' => $targetWeek, 'rows' => count($sourceRows), 'skipped' => $skippedRows, 'token' => bin2hex(random_bytes(16))];
@@ -606,6 +612,7 @@ final class ShiftController
 
             $weekStart = (new DateTimeImmutable($selectedDate))->modify('monday this week');
             $weekAssignments = $this->shifts->findAssignmentsInRange($weekStart->format('Y-m-d'), $weekStart->modify('+6 days')->format('Y-m-d'));
+            $weekExceptions = LeaveManagementService::applicationExclusions($weekStart->format('Y-m-d'), $weekStart->modify('+6 days')->format('Y-m-d'));
             $assignments = array_values(array_filter($weekAssignments, static fn(array $row): bool => (string)$row['NgayLamViec'] === $selectedDate));
             if ($editingAssignmentId === null && $formValues['MaNV'] === '') {
                 $requestedEmployee = filter_var($_GET['employee'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);

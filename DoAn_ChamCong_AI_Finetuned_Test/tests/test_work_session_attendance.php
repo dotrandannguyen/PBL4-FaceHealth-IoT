@@ -92,4 +92,42 @@ $mergedOut=$auto->process(22,1,'out-merged','AUTO');
 ensure($mergedOut['action']==='checkout','the merged session ends with one automatic checkout');
 ensure((int)$pdo->query('SELECT COUNT(*) FROM PhienChamCong')->fetchColumn()===1,'merged adjacent shifts create one attendance session');
 
+// Reporting owns an overnight duty on its planned start date; the Today panel can show carry-in.
+$pdo->exec("DELETE FROM PhienChamCongPhanCa; DELETE FROM PhienChamCongDot; DELETE FROM PhienChamCong; DELETE FROM PhanCaNhanVien; DELETE FROM CaLamViec");
+$pdo->exec("INSERT INTO CaLamViec VALUES
+    (31,'Night','22:00:00','06:00:00','THUONG',1),
+    (32,'Morning','08:00:00','12:00:00','THUONG',1),
+    (33,'Additional shift','12:15:00','16:00:00','TANG_CA',1)");
+$pdo->exec("INSERT INTO PhanCaNhanVien VALUES
+    (301,22,31,'2026-11-30'),(302,22,32,'2026-12-02'),(303,22,33,'2026-12-02'),
+    (304,22,32,'2026-12-03'),(305,22,33,'2026-12-03'),(306,22,32,'2026-12-04'),
+    (307,22,32,'2026-12-05')");
+$pdo->exec("INSERT INTO PhienChamCong(MaPhien,MaNV,MaTB,DuKienVao,DuKienRa,GioVao,GioRa,TrangThai) VALUES
+    (400,22,1,'2026-11-30 22:00:00','2026-12-01 06:00:00','2026-11-30 22:00:00','2026-12-01 06:00:00','CLOSED'),
+    (401,22,1,'2026-12-02 08:00:00','2026-12-02 12:00:00','2026-12-02 08:00:00','2026-12-02 12:00:00','CLOSED')");
+$pdo->exec("INSERT INTO PhienChamCongPhanCa VALUES (400,301),(401,302)");
+$pdo->exec("CREATE TABLE lichnghichung(Ngay TEXT,Ten TEXT);
+    CREATE TABLE phepnam(MaNV INTEGER,Nam INTEGER,ChinhSach TEXT);
+    CREATE TABLE yeucaunhanvien(MaNV INTEGER,Loai TEXT,TrangThai TEXT,TuNgay TEXT,DenNgay TEXT,DuLieu TEXT);
+    INSERT INTO lichnghichung VALUES ('2026-12-03','Holiday')");
+$req=$pdo->prepare("INSERT INTO yeucaunhanvien VALUES (22,'leave','approved','2026-12-04','2026-12-04',?)");
+$req->execute([json_encode(['days'=>['2026-12-04']],JSON_THROW_ON_ERROR)]);
+$reader=new WorkSessionReportService($pdo,$tz,static fn()=>new DateTimeImmutable('2026-12-05 10:00:00',$tz));
+$dec=$reader->page('2026-12-01','2026-12-05',22,null,null,100,0);
+ensure($reader->page('2026-11-30','2026-11-30',22,null,null,100,0)['rows'][0]['MaPhien']===400,'overnight duty counted on planned start');
+ensure($reader->page('2026-12-01','2026-12-01',22,null,null,100,0)['total']===0,'next-day history does not double-count overnight duty');
+ensure($reader->page('2026-12-01','2026-12-01',22,null,null,100,0,true)['rows'][0]['MaPhien']===400,'Today can still display overnight carry-in');
+ensure($dec['total']===6 && $dec['summary']['missing_due']===2,'adjacent uncovered shifts stay visible; leave, holiday and in-progress shift are not missing');
+$entries=array_column($dec['rows'],'TrangThaiVao','DuKienVao');
+ensure($entries['2026-12-02 12:15:00']==='Vắng ca','adjacent unlinked session is visible and absent');
+$todayCard=(new MyDAO($pdo))->findToday(22,'2026-12-02');
+ensure($todayCard['shift']['TenCa']==='Morning' && $todayCard['shift']['TrangThaiChung']==='Hoàn thành'
+    && $todayCard['attendance']['MaCC']===401,'Today headline, status and evidence show the same session even with a second absent shift');
+ensure($entries['2026-12-03 08:00:00']==='Nghỉ chung' && $entries['2026-12-03 12:15:00']==='Vắng ca','regular holiday shift and required holiday overtime stay distinct');
+ensure($entries['2026-12-04 08:00:00']==='Nghỉ phép' && $entries['2026-12-05 08:00:00']==='Chưa chấm vào','approved leave and ongoing shift are not absence');
+ensure($reader->page('2026-12-01','2026-12-05',22,null,'anomalous',100,0)['total']===2,'anomaly filter excludes covered and ongoing shift');
+$calendar=MonthlyAttendanceSummary::forEmployee(MonthlyAttendanceSummary::loadExclusions($pdo,'2026-12-01','2026-12-05',22),22);
+$totals=MonthlyAttendanceSummary::build($dec['rows'],'2026-12-01','2026-12-05',new DateTimeImmutable('2026-12-05 10:00:00',$tz),$calendar);
+ensure($totals['absent']===2 && $totals['leave_days']===1 && $totals['worked_seconds']===14400,'monthly totals agree with period report');
+
 echo "PASS: session check-in/out, automatic two/four-event shift handling, repeated-frame guard, merged regular/overtime report, post-midnight session, stale missing-out recovery, dashboard summary (SQLite isolated fixture)\n";

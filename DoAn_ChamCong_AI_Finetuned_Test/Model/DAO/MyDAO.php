@@ -31,10 +31,19 @@ final class MyDAO
     {
         $pdo=$this->pdo();
         if(WorkSessionDAO::schemaAvailable($pdo)){
-            $result=(new WorkSessionReportService($pdo))->page($date,$date,$employeeId,null,null,100,0);$sessions=$result['rows'];$shift=null;$attendance=null;
-            foreach(array_reverse($sessions) as $row){
-                if($shift===null)$shift=['TenCa'=>$row['TenCa'],'GioBatDau'=>$row['GioBatDau'],'GioKetThuc'=>$row['GioKetThuc'],'Timeline'=>$row['Timeline']];
-                if($attendance===null&&$row['GioVao']!==null)$attendance=['MaCC'=>$row['MaCC'],'EvidenceSource'=>'session','GioVao'=>$row['GioVao'],'GioRa'=>$row['GioRa'],'HasImageIn'=>$row['HasImageIn'],'HasImageOut'=>$row['HasImageOut'],'TrangThaiVao'=>$row['TrangThaiVao'],'TrangThaiRa'=>$row['TrangThaiRa']];
+            $result=(new WorkSessionReportService($pdo))->page($date,$date,$employeeId,null,null,100,0,true);$sessions=$result['rows'];$shift=null;$attendance=null;
+            // The headline shift, status and evidence must all refer to the same session.
+            $ordered=$sessions;
+            usort($ordered,static function(array $a,array $b):int{
+                $rank=static fn(array $r):int => $r['GioVao']===null?2:($r['GioRa']===null&&!$r['IsAnomaly']?0:1);
+                $priority=$rank($a)<=>$rank($b);
+                if($priority!==0)return $priority;
+                return $rank($a)===2?strcmp($a['DuKienVao'],$b['DuKienVao']):strcmp($b['GioVao'],$a['GioVao']);
+            });
+            $row=$ordered[0]??null;
+            if($row!==null){
+                $shift=['TenCa'=>$row['TenCa'],'GioBatDau'=>$row['GioBatDau'],'GioKetThuc'=>$row['GioKetThuc'],'Timeline'=>$row['Timeline'],'TrangThaiChung'=>$row['TrangThaiChung']];
+                if($row['GioVao']!==null||$row['GioRa']!==null)$attendance=['MaCC'=>$row['MaCC'],'EvidenceSource'=>'session','GioVao'=>$row['GioVao'],'GioRa'=>$row['GioRa'],'HasImageIn'=>$row['HasImageIn'],'HasImageOut'=>$row['HasImageOut'],'TrangThaiVao'=>$row['TrangThaiVao'],'TrangThaiRa'=>$row['TrangThaiRa']];
             }
             return ['shift'=>$shift,'attendance'=>$attendance,'sessions'=>$sessions,'summary'=>$result['summary']];
         }

@@ -16,6 +16,7 @@ final class MonthlyAttendanceController
         $month = $this->query('month');
         $month = $month === '' && !isset($_GET['month']) ? $currentMonth : $month;
         $range = MonthlyAttendanceSummary::range($month);
+        $employeeFilterMalformed = isset($_GET['employee_id']) && !is_string($_GET['employee_id']);
         $employeeQuery = $this->query('employee_id');
         $selectedId = $employeeQuery === '' ? null : filter_var($employeeQuery, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         $errors = [];
@@ -29,12 +30,13 @@ final class MonthlyAttendanceController
             $attendance = new AttendanceBO();
             $employees = $attendance->findEmployees();
             $knownIds = array_map(static fn(array $e): int => (int)$e['MaNV'], $employees);
-            if ($selectedId === false || ($selectedId !== null && !in_array($selectedId, $knownIds, true))) {
+            if ($employeeFilterMalformed || $selectedId === false || ($selectedId !== null && !in_array($selectedId, $knownIds, true))) {
                 $errors[] = 'Nhân viên không hợp lệ.';
                 $selectedId = null;
             }
             if ($errors === [] && $range !== null) {
                 [$from, $to] = $range;
+                $exclusions = MonthlyAttendanceSummary::applicationExclusions($from, $to, $selectedId);
                 $ledger = new WorkSessionReportBO();
                 $rows = $ledger->isLedgerAvailable()
                     ? $ledger->page($from, $to, $selectedId, null, null, PHP_INT_MAX, 0)['rows']
@@ -51,7 +53,7 @@ final class MonthlyAttendanceController
                     $report[] = [
                         'code' => 'NV' . str_pad((string)$id, 3, '0', STR_PAD_LEFT),
                         'name' => (string)$employee['HoTen'],
-                        'totals' => MonthlyAttendanceSummary::build($byEmployee[$id] ?? [], $from, $to),
+                        'totals' => MonthlyAttendanceSummary::build($byEmployee[$id] ?? [], $from, $to, null, MonthlyAttendanceSummary::forEmployee($exclusions, $id)),
                     ];
                 }
             }
@@ -88,7 +90,7 @@ final class MonthlyAttendanceController
             return;
         }
         fwrite($output, "\xEF\xBB\xBF");
-        fputcsv($output, ['Tháng', 'Mã nhân viên', 'Nhân viên', 'Ngày có đủ lượt', 'Giờ làm', 'Tăng ca', 'Đi trễ', 'Về sớm', 'Vắng ca'], ',', '"', '');
+        fputcsv($output, ['Tháng', 'Mã nhân viên', 'Nhân viên', 'Ngày có đủ lượt', 'Giờ làm', 'Tăng ca', 'Đi trễ', 'Về sớm', 'Nghỉ chung (ngày)', 'Nghỉ phép (ngày)', 'Vắng ca'], ',', '"', '');
         foreach ($report as $row) {
             $t = $row['totals'];
             fputcsv($output, [
@@ -100,6 +102,8 @@ final class MonthlyAttendanceController
                 MonthlyAttendanceSummary::formatDuration($t['overtime_seconds']),
                 $t['late'],
                 $t['early'],
+                $t['holidays'],
+                $t['leave_days'],
                 $t['absent'],
             ], ',', '"', '');
         }

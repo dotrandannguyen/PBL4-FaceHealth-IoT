@@ -26,8 +26,9 @@ $failures = [];
 $nav = '';
 if (preg_match('/<nav class="admin-nav".*?<\/nav>/s', $html, $match)) $nav = $match[0];
 if ($nav === '') $failures[] = 'Admin navigation did not render';
-if (substr_count($nav, 'class="sidebar-link') !== 6) $failures[] = 'Sidebar must contain exactly six navigation links';
-foreach (['Tổng quan', 'Chấm công', 'Nhân viên', 'Ca làm việc', 'Phân ca', 'Sức khỏe'] as $label) {
+preg_match_all('/<a[^>]+href="([^"]+)"/', $nav, $links);
+if (count($links[1]) !== count(array_unique($links[1]))) $failures[] = 'Sidebar links must not duplicate one another';
+foreach (['Tổng quan', 'Chấm công', 'Nhân viên', 'Ca làm việc', 'Phân ca', 'Sức khỏe', 'Tổng hợp công tháng', 'Nghỉ &amp; yêu cầu'] as $label) {
     if (!str_contains($nav, $label)) $failures[] = "Sidebar link missing: {$label}";
 }
 if (str_contains($html, 'topbar-breadcrumb')) $failures[] = 'Redundant header breadcrumb must not render';

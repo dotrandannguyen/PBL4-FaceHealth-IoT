@@ -13,7 +13,7 @@ $checks = [
     'Kiosk guests are limited to loopback in AUTO PILOT' => str_contains($controller, "in_array(\$remote, ['127.0.0.1', '::1'], true)"),
     'Kiosk calls database-layer clone guard before write' => str_contains($controller, 'Database::assertFineTunedCloneConnection()') && str_contains($database, "doan_chamcong_ai_finetuned_test") && str_contains($database, "pbl4_finetuned_app@"),
     'Kiosk POST keeps CSRF validation' => str_contains($controller, 'CsrfToken::isValid()'),
-    'Attendance identity is read from internal recognition result' => str_contains($controller, 'recordFromRecognitionSession($sessionId, $deviceId, $_SESSION)'),
+    'Attendance identity is read from internal recognition result' => str_contains($controller, 'recordFromRecognitionSession($sessionId, $deviceId, $_SESSION, \'AUTO\')'),
     'No frontend-supplied employee identity reaches kiosk write' => preg_match('/const recordAttendance = async \\(sessionId\\) => \\{([\\s\\S]*?)return \\{ response, payload: await readJson\\(response\\) \\};/m', $frontend, $recordBlock) === 1 && !str_contains($recordBlock[1], 'employee_id'),
     'No Admin confirmation gate or form remains' => !str_contains($controller, 'ADMIN_CONFIRMATION_REQUIRED') && !str_contains($view, 'data-terminal-confirmation') && !str_contains($frontend, 'confirm_attendance'),
     'AUTO loop uses kiosk-scoped status and camera routes' => str_contains($frontend, 'kiosk_recognition_status') && str_contains($frontend, 'kiosk_camera_frame') && str_contains($router, "'kiosk_recognition_status'"),

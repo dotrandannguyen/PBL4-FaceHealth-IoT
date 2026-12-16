@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../Database/Database.php';
 require_once __DIR__ . '/WorkSessionDAO.php';
+require_once __DIR__ . '/../../Service/LeaveSchedulePolicy.php';
 
 final class ShiftDAO
 {
@@ -377,6 +378,7 @@ final class ShiftDAO
                     $r['processed']++; $find->execute(['employee_id'=>$employee,'shift_id'=>$shiftId,'work_date'=>$date]);
                     if($find->fetchColumn()!==false){$r['skipped']++;continue;}
                     $this->requireMultiShiftSchema($pdo);
+                    if (LeaveSchedulePolicy::forDay($pdo, $employee, $date, (string)$shift['LoaiCa']) !== null) {$r['skipped']++; continue;}
                     $extendOpenSession=$this->assertCanAddShift($pdo,$employee,$shift,$date);
                     $this->assertNoScheduleOverlap($pdo,$employee,$shift,$date);
                     $ins->execute(['employee_id'=>$employee,'shift_id'=>$shiftId,'work_date'=>$date]);
@@ -420,6 +422,7 @@ final class ShiftDAO
                 $this->requireMultiShiftSchema($pdo);
                 $getShift->execute(['id'=>$shiftId]); $shift=$getShift->fetch();
                 if(!$shift) throw new InvalidArgumentException('Không tìm thấy ca nguồn để sao chép.');
+                if (LeaveSchedulePolicy::forDay($pdo, $employee, $date, (string)$shift['LoaiCa']) !== null) {$r['skipped']++; continue;}
                 $extendOpenSession=$this->assertCanAddShift($pdo,$employee,$shift,$date); $this->assertNoScheduleOverlap($pdo,$employee,$shift,$date);
                 $insert->execute(['employee_id'=>$employee,'shift_id'=>$shiftId,'work_date'=>$date]);
                 if($extendOpenSession&&!$this->extendOpenWorkSession($pdo,$employee,(int)$pdo->lastInsertId()))throw new InvalidArgumentException('Không thể gộp ca tăng ca vào phiên đang mở; thao tác copy tuần đã được rollback.');
@@ -489,6 +492,8 @@ final class ShiftDAO
     /** Compare absolute schedule intervals over adjacent dates, including overnight shifts. */
     private function assertNoScheduleOverlap(PDO $pdo,int $employeeId,array $candidate,string $date,?int $excludeAssignmentId=null):void
     {
+        $blocked = LeaveSchedulePolicy::forDay($pdo, $employeeId, $date, (string)($candidate['LoaiCa'] ?? 'THUONG'));
+        if ($blocked !== null) throw new InvalidArgumentException($blocked);
         $day=new DateTimeImmutable($date);
         $params=['employee_id'=>$employeeId,'date_from'=>$day->modify('-1 day')->format('Y-m-d'),'date_to'=>$day->modify('+1 day')->format('Y-m-d')];
         $sql='SELECT PCN.MaPhanCa,PCN.NgayLamViec,CLV.GioBatDau,CLV.GioKetThuc FROM PhanCaNhanVien PCN JOIN CaLamViec CLV ON CLV.MaCa=PCN.MaCa WHERE PCN.MaNV=:employee_id AND PCN.NgayLamViec BETWEEN :date_from AND :date_to';

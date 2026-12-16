@@ -49,51 +49,52 @@
             <?php if (isset($errors['NgayLamViec'])): ?><p class="field-error" role="alert"><?= htmlspecialchars($errors['NgayLamViec'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></p><?php endif; ?>
             <div class="filter-grid shift-plan-assignment-fields">
                 <div class="form-field">
-                    <label for="shift-employee-search">Nhân viên *</label>
+                    <label for="<?= $editingAssignmentId !== null ? 'shift-current-employee' : 'shift-employee' ?>">Nhân viên *</label>
                     <?php
                     $selectedEmployeeId = (string)($formValues['MaNV'] ?? '');
-                    $selectedEmployeeLabel = '';
-                    foreach ($employees as $employee) {
-                        if ((string)$employee['MaNV'] === $selectedEmployeeId) {
-                            $selectedEmployeeLabel = 'NV' . str_pad((string)$employee['MaNV'], 3, '0', STR_PAD_LEFT) . ' · ' . (string)($employee['HoTen'] ?? '');
-                            break;
-                        }
-                    }
-                    ?>
-                    <?php if ($editingAssignmentId !== null): ?>
-                        <input type="text" value="<?= htmlspecialchars($selectedEmployeeLabel, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" disabled aria-label="Nhân viên đang được phân ca">
-                        <input type="hidden" name="MaNV" value="<?= htmlspecialchars($selectedEmployeeId, ENT_QUOTES, 'UTF-8') ?>">
-                    <?php else: ?>
-                        <div class="shift-employee-combobox" id="shift-employee-combobox">
-                            <input id="shift-employee-search" type="search" value="<?= htmlspecialchars($selectedEmployeeLabel, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" placeholder="Tìm theo mã hoặc tên…" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="shift-employee-options" aria-invalid="<?= isset($errors['MaNV']) ? 'true' : 'false' ?>" required>
-                            <input id="shift-employee-id" type="hidden" name="MaNV" value="<?= htmlspecialchars($selectedEmployeeId, ENT_QUOTES, 'UTF-8') ?>">
-                            <div class="shift-employee-combobox__options" id="shift-employee-options" role="listbox" aria-label="Kết quả nhân viên" hidden>
-                                <?php foreach ($employees as $employee): ?>
-                                    <?php $id = (int)$employee['MaNV']; $label = 'NV' . str_pad((string)$id, 3, '0', STR_PAD_LEFT) . ' · ' . (string)($employee['HoTen'] ?? ''); ?>
-                                    <button type="button" class="shift-employee-combobox__option" id="shift-employee-option-<?= $id ?>" role="option" aria-selected="<?= $selectedEmployeeId === (string)$id ? 'true' : 'false' ?>" data-employee-id="<?= $id ?>" data-employee-label="<?= htmlspecialchars($label, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>"><?= htmlspecialchars($label, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></button>
-                                <?php endforeach; ?>
-                                <p class="shift-employee-combobox__empty" hidden>Không tìm thấy nhân viên phù hợp.</p>
-                            </div>
-                        </div>
-                    <?php endif; ?>
-                    <?php if (isset($errors['MaNV'])): ?><p class="field-error"><?= htmlspecialchars($errors['MaNV'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></p><?php endif; ?>
-                </div>
-                <div class="form-field">
-                    <label for="shift-id">Ca làm việc *</label>
-                    <select id="shift-id" name="MaCa" required aria-invalid="<?= isset($errors['MaCa']) ? 'true' : 'false' ?>">
-                        <option value="">Chọn ca</option>
-                        <?php
-                        $selectedShiftIsActive = false;
-                        foreach ($availableShifts as $activeShift) {
-                            if ((string)$activeShift['MaCa'] === (string)($formValues['MaCa'] ?? '')) {
-                                $selectedShiftIsActive = true;
+                    $employeeLabel = static fn(array $row): string =>
+                        'NV' . str_pad((string)(int)$row['MaNV'], 3, '0', STR_PAD_LEFT) . ' · ' . (string)($row['HoTen'] ?? '');
+                    if ($editingAssignmentId !== null):
+                        $selectedEmployeeLabel = 'NV' . str_pad($selectedEmployeeId, 3, '0', STR_PAD_LEFT);
+                        foreach ($employees as $employee) {
+                            if ((string)$employee['MaNV'] === $selectedEmployeeId) {
+                                $selectedEmployeeLabel = $employeeLabel($employee);
                                 break;
                             }
                         }
-                        if (!$selectedShiftIsActive && !empty($formValues['MaCa'])):
+                    ?>
+                        <input id="shift-current-employee" type="text" value="<?= htmlspecialchars($selectedEmployeeLabel, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" readonly>
+                        <input type="hidden" name="MaNV" value="<?= htmlspecialchars($selectedEmployeeId, ENT_QUOTES, 'UTF-8') ?>">
+                    <?php else: ?>
+                        <?php if (count($employees) > 10): ?>
+                            <div id="shift-employee-filter" class="shift-employee-filter" hidden>
+                                <label for="shift-employee-search" class="visually-hidden">Tìm theo mã hoặc tên nhân viên</label>
+                                <input id="shift-employee-search" type="search" placeholder="Tìm theo mã hoặc tên…" autocomplete="off" aria-controls="shift-employee">
+                                <p id="shift-employee-filter-empty" class="field-error" role="status" hidden>Không có nhân viên trùng từ khóa.</p>
+                            </div>
+                        <?php endif; ?>
+                        <select id="shift-employee" name="MaNV" required aria-invalid="<?= isset($errors['MaNV']) ? 'true' : 'false' ?>"<?= isset($errors['MaNV']) ? ' aria-describedby="shift-employee-error"' : '' ?><?= $employees === [] ? ' disabled' : '' ?>>
+                            <option value=""><?= $employees === [] ? 'Chưa có nhân viên' : 'Chọn nhân viên' ?></option>
+                            <?php foreach ($employees as $employee): $id = (int)$employee['MaNV']; ?>
+                                <option value="<?= $id ?>"<?= $selectedEmployeeId === (string)$id ? ' selected' : '' ?>><?= htmlspecialchars($employeeLabel($employee), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    <?php endif; ?>
+                    <?php if (isset($errors['MaNV'])): ?><p id="shift-employee-error" class="field-error"><?= htmlspecialchars($errors['MaNV'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></p><?php endif; ?>
+                </div>
+                <div class="form-field">
+                    <label for="shift-id">Ca làm việc *</label>
+                    <?php
+                    $selectedShift = (string)($formValues['MaCa'] ?? '');
+                    $selectedShiftIsActive = in_array($selectedShift, array_map(static fn(array $row): string => (string)$row['MaCa'], $availableShifts), true);
+                    ?>
+                    <select id="shift-id" name="MaCa" required aria-invalid="<?= isset($errors['MaCa']) ? 'true' : 'false' ?>"<?= isset($errors['MaCa']) ? ' aria-describedby="shift-choice-error"' : '' ?><?= $availableShifts === [] ? ' disabled' : '' ?>>
+                        <option value=""<?= !$selectedShiftIsActive ? ' selected' : '' ?>><?= $availableShifts === [] ? 'Chưa có ca đang sử dụng' : 'Chọn ca' ?></option>
+                        <?php
+                        if (!$selectedShiftIsActive && $selectedShift !== ''):
                             foreach ($allShifts as $historicalShift):
-                                if ((string)$historicalShift['MaCa'] === (string)$formValues['MaCa']): ?>
-                                    <option value="<?= (int)$historicalShift['MaCa'] ?>" selected disabled>
+                                if ((string)$historicalShift['MaCa'] === $selectedShift): ?>
+                                    <option value="<?= (int)$historicalShift['MaCa'] ?>" disabled>
                                         <?= htmlspecialchars((string)$historicalShift['TenCa'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?> (Ngừng sử dụng)
                                     </option>
                                 <?php endif;
@@ -107,14 +108,16 @@
                             </option>
                         <?php endforeach; ?>
                     </select>
-                    <?php if (isset($errors['MaCa'])): ?><p class="field-error"><?= htmlspecialchars($errors['MaCa'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></p><?php endif; ?>
+                    <?php if (isset($errors['MaCa'])): ?><p id="shift-choice-error" class="field-error"><?= htmlspecialchars($errors['MaCa'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></p><?php endif; ?>
                 </div>
                 <div class="form-actions shift-plan-save">
-                <button class="button button--primary" type="submit"><?= $editingAssignmentId === null ? 'Lưu phân ca' : 'Lưu thay đổi' ?></button>
+                <button class="button button--primary" type="submit"<?= $availableShifts === [] || ($editingAssignmentId === null && $employees === []) ? ' disabled' : '' ?>><?= $editingAssignmentId === null ? 'Lưu phân ca' : 'Lưu thay đổi' ?></button>
                 <?php if ($editingAssignmentId !== null): ?><a class="button button--secondary button--small" href="/?action=shifts&amp;tab=assignments&amp;date=<?= rawurlencode($selectedDate) ?>">Hủy đổi ca</a><?php endif; ?>
                 </div>
             </div>
         </form>
+        <?php if ($availableShifts === []): ?><p class="empty-state">Chưa có ca đang sử dụng. <a href="/?action=shifts&amp;tab=shifts">Mở danh mục ca làm việc</a>.</p><?php endif; ?>
+        <?php if ($editingAssignmentId === null && $employees === []): ?><p class="empty-state">Chưa có nhân viên để phân ca. <a href="/?action=create">Thêm nhân viên</a>.</p><?php endif; ?>
         <?php if ($editingAssignmentId !== null): ?>
             <form method="post" action="/?action=unassign_shift" class="shift-editor-unassign" onsubmit="return confirm('Hủy phân ca này?')">
                 <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
@@ -193,7 +196,7 @@
 
         <details class="shift-batch-details" id="shift-copy" name="shift-plan-tools"<?= is_array($copyPreview) ? ' open' : '' ?>>
             <summary class="button button--secondary">Sao chép lịch tuần</summary>
-            <form class="employee-form shift-copy-week-form" method="post" action="/?action=copy_week_shifts">
+            <form class="employee-form shift-copy-week-form" id="shift-copy-preview-form" method="post" action="/?action=copy_week_shifts">
                 <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
                 <input type="hidden" name="return_tab" value="assignments">
                 <input type="hidden" name="return_date" value="<?= htmlspecialchars($selectedDate, ENT_QUOTES, 'UTF-8') ?>">
@@ -210,12 +213,12 @@
                 <div class="form-actions"><button class="button button--secondary" type="submit" name="copy_mode" value="preview">Xem trước</button></div>
             </form>
             <?php if (is_array($copyPreview)): ?>
-                <div class="shift-copy-preview" aria-label="Xem trước sao chép lịch">
-                    <strong><?= (int)$copyPreview['rows'] - count($copyPreview['skipped']) ?> ca dự kiến thêm · <?= count($copyPreview['skipped']) ?> ca sẽ bỏ qua vì ngày đích đã có lịch</strong>
+                <div class="shift-copy-preview" id="shift-copy-preview" aria-label="Xem trước sao chép lịch">
+                    <strong><?= (int)$copyPreview['rows'] - count($copyPreview['skipped']) ?> ca dự kiến thêm · <?= count($copyPreview['skipped']) ?> ca sẽ bỏ qua</strong>
                     <?php if ($copyPreview['skipped'] !== []): ?>
                         <ul>
                         <?php foreach ($copyPreview['skipped'] as $skip): ?>
-                            <li><?= (new DateTimeImmutable($skip['date']))->format('d/m') ?> · <?= htmlspecialchars((string)$skip['employee'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?> · <?= htmlspecialchars((string)$skip['shift'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></li>
+                            <li><?= (new DateTimeImmutable($skip['date']))->format('d/m') ?> · <?= htmlspecialchars((string)$skip['employee'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?> · <?= htmlspecialchars((string)$skip['shift'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?> · <?= htmlspecialchars((string)($skip['reason'] ?? 'Ngày đích đã có ca'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></li>
                         <?php endforeach; ?>
                         </ul>
                     <?php endif; ?>

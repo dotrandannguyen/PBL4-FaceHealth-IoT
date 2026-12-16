@@ -482,6 +482,17 @@ if ($action === 'enable_shift' && $method === 'POST') {
     return;
 }
 
+if ($action === 'leave') {
+    if (!in_array($method, ['GET', 'POST'], true)) {
+        header('Allow: GET, POST');
+        http_response_code(405);
+        exit('Method Not Allowed');
+    }
+    require_once __DIR__ . '/Controller/LeaveController.php';
+    (new LeaveController())->handle($method, $appDbWritesEnabled);
+    return;
+}
+
 if ($action === 'monthly_attendance' && $method === 'GET') {
     (new MonthlyAttendanceController())->index();
     return;

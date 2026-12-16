@@ -148,6 +148,8 @@ body { font-family: var(--ui-font); font-size: .9375rem; line-height: 1.5; }
     gap: 14px;
     align-items: start;
 }
+.shift-workspace .shift-employee-filter { display: grid; gap: 4px; margin-bottom: 6px; }
+.shift-workspace .shift-employee-filter[hidden] { display: none; }
 .shift-workspace .shift-plan-save {
     margin: 0;
     padding-top: 25px;

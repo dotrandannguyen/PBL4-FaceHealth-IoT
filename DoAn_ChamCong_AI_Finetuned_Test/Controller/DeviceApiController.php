@@ -5,6 +5,7 @@ require_once __DIR__ . '/../Service/OperationalLogger.php';
 
 require_once __DIR__ . '/../Service/AiClient.php';
 require_once __DIR__ . '/../Model/BO/DeviceIntegrationTestBO.php';
+require_once __DIR__ . '/../Model/Storage/CameraTestImageStore.php';
 require_once __DIR__ . '/../Model/BO/HealthBO.php';
 require_once __DIR__ . '/../Model/BO/FaceEmbeddingBO.php';
 require_once __DIR__ . '/../Model/Database/Database.php';
@@ -34,15 +35,11 @@ final class DeviceApiController
         $this->requireDeviceToken();
         $image = $this->readValidatedJpeg();
 
-        $directory = dirname(__DIR__) . '/storage/device_test';
-        if (!is_dir($directory) && !mkdir($directory, 0775, true) && !is_dir($directory)) {
-            $this->jsonResponse(['ok' => false, 'message' => 'Cannot create test-image storage.'], 500);
-        }
-        $filename = 'esp32cam_' . (new DateTimeImmutable('now', new DateTimeZone('Asia/Ho_Chi_Minh')))->format('Ymd_His_v') . '.jpg';
-        $imagePath = $directory . '/' . $filename;
-        $bytesWritten = file_put_contents($imagePath, $image, LOCK_EX);
-        if ($bytesWritten !== strlen($image)) {
-            $this->jsonResponse(['ok' => false, 'message' => 'Cannot save JPEG test image.'], 500);
+        $images = new CameraTestImageStore();
+        try {
+            $filename = $images->save($image);
+        } catch (RuntimeException $exception) {
+            $this->jsonResponse(['ok' => false, 'message' => $exception->getMessage()], 500);
         }
 
         try {
@@ -50,9 +47,7 @@ final class DeviceApiController
             // never be attributed to a real employee.
             $testId = (new DeviceIntegrationTestBO())->saveCameraTest(null, $filename, $image);
         } catch (Throwable $exception) {
-            if (is_file($imagePath)) {
-                unlink($imagePath);
-            }
+            $images->remove($filename);
             error_log('Device camera-test database write failed: ' . $exception->getMessage());
             $this->jsonResponse(['ok' => false, 'message' => 'Cannot save camera test data.', 'db_saved' => false], 503);
         }
@@ -366,14 +361,15 @@ final class DeviceApiController
     public function latestCameraTestImage(): void
     {
         $this->requireDeviceToken();
-        $files = glob(dirname(__DIR__) . '/storage/device_test/esp32cam_*.jpg') ?: [];
-        $files = array_values(array_filter($files, 'is_file'));
-        if ($files === []) {
+        try {
+            $image = (new CameraTestImageStore())->latest();
+        } catch (RuntimeException) {
+            $this->jsonResponse(['ok' => false, 'message' => 'Latest test image is unavailable.'], 500);
+        }
+        if ($image === null) {
             $this->jsonResponse(['ok' => false, 'message' => 'No test image has been received.'], 404);
         }
 
-        usort($files, static fn (string $left, string $right): int => filemtime($right) <=> filemtime($left));
-        $image = file_get_contents($files[0]);
         if (!is_string($image) || !$this->isValidJpeg($image)) {
             $this->jsonResponse(['ok' => false, 'message' => 'Latest test image is unavailable.'], 500);
         }

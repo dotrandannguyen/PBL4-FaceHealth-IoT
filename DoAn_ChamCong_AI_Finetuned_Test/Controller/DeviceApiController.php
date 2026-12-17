@@ -145,7 +145,7 @@ final class DeviceApiController
             $health = $ai->health();
             if (($health['success'] ?? false) !== true || empty($health['model_ready'])
                 || ($health['model'] ?? '') !== 'buffalo_l_finetuned'
-                || ($health['model_sha256'] ?? '') !== '38bcf8038914effe0b6172012d5d76dbf183c5c5025edac5ee7656cdec1e1373'
+                || ($health['model_sha256'] ?? '') !== '38bcf8038914effe0b6172012d5d76dbf183c5c5025edac0ee7656cdec1e1373'
                 || empty($health['threshold_configuration_valid'])
                 || (int)($health['embedding_dimensions'] ?? 0) !== 512) {
                 $this->writeKioskTouchState(null);
@@ -201,7 +201,29 @@ final class DeviceApiController
                 usleep(250000);
             } while (microtime(true) < $deadline);
 
-            if (!isset($recognition) || strtoupper((string)($recognition['state'] ?? '')) !== 'COMPLETED'
+            $terminalState = isset($recognition) ? strtoupper((string)($recognition['state'] ?? '')) : '';
+            if (isset($recognition) && ($recognition['success'] ?? false) === true && $terminalState === 'ABORTED') {
+                $retryReason = is_string($recognition['result']['retry_reason'] ?? null)
+                    ? $recognition['result']['retry_reason']
+                    : 'RETRY';
+                $this->writeKioskTouchState([
+                    'active' => true,
+                    'trigger_id' => $triggerId,
+                    'state' => 'RESULT',
+                    'matched' => false,
+                    'ma_nv' => null,
+                    'ho_ten' => '',
+                    'triggered_at' => time(),
+                ]);
+                $this->jsonResponse([
+                    'ok' => true,
+                    'matched' => false,
+                    'state' => 'RETRY',
+                    'reason' => $retryReason,
+                    'message' => 'Chưa thấy khuôn mặt rõ nét. Vui lòng nhìn thẳng camera và thử lại.',
+                ], 200);
+            }
+            if (!isset($recognition) || $terminalState !== 'COMPLETED'
                 || ($recognition['success'] ?? false) !== true) {
                 $this->writeKioskTouchState(null);
                 $this->jsonResponse(['ok' => false, 'code' => 'AI_RECOGNITION_TIMEOUT', 'message' => 'AI chưa hoàn tất nhận diện trong thời gian cho phép.'], 504);

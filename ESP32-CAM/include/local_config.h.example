@@ -1,0 +1,5 @@
+// Copy this file to local_config.h (ignored by Git) to override AP credentials locally.
+#pragma once
+
+#define AP_SSID "ESP32-CAM-CONFIG"
+#define AP_PASS "change_me_at_least_8_chars"

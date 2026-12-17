@@ -2,6 +2,7 @@
 #define STREAM_SERVER_H
 
 #include <Arduino.h>
+#include <WiFi.h>
 #include <esp_wifi.h>
 #include "esp_http_server.h"
 #include "esp_camera.h"
@@ -13,7 +14,7 @@ static const char* _STREAM_BOUNDARY = "\r\n--" PART_BOUNDARY "\r\n";
 static const char* _STREAM_PART = "Content-Type: image/jpeg\r\nContent-Length: %u\r\n\r\n";
 
 static httpd_handle_t stream_httpd = NULL;
-static bool is_streaming_active = false;
+static volatile bool is_streaming_active = false;
 
 // -------------------------------------------------------------------------
 // 1. HANDLER PHÁT LUỒNG VIDEO MJPEG (ON-DEMAND)
@@ -71,7 +72,9 @@ static esp_err_t stream_handler(httpd_req_t *req) {
     }
 
     is_streaming_active = false;
-    esp_wifi_set_ps(WIFI_PS_MIN_MODEM); // Khôi phục Modem-Sleep khi camera về chế độ chờ (hạ nhiệt độ bo mạch)
+    if (WiFi.getMode() == WIFI_STA && WiFi.status() == WL_CONNECTED) {
+        esp_wifi_set_ps(WIFI_PS_MIN_MODEM); // Khôi phục Modem-Sleep khi camera về chế độ chờ (hạ nhiệt độ bo mạch)
+    }
     digitalWrite(INDICATOR_LED_PIN, HIGH); // TẮT ĐÈN LED ĐỎ BÁO CAMERA NGHỈ
     Serial.println("[STREAM] <<< Client da ngat ket noi! Tat stream, camera tro ve nghi (Standby).");
     return res;
@@ -96,11 +99,13 @@ static esp_err_t capture_handler(httpd_req_t *req) {
     httpd_resp_set_type(req, "image/jpeg");
     httpd_resp_set_hdr(req, "Content-Disposition", "inline; filename=capture.jpg");
     httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
-    res = httpd_resp_send(req, (const char *)fb->buf, fb->len);
+    size_t jpg_len = fb->len;
+    res = httpd_resp_send(req, (const char *)fb->buf, jpg_len);
 
     esp_camera_fb_return(fb);
+    fb = NULL;
     digitalWrite(INDICATOR_LED_PIN, HIGH);
-    Serial.printf("[CAM] Da phuc vu anh Snapshot: %u bytes\n", fb ? fb->len : 0);
+    Serial.printf("[CAM] Da phuc vu anh Snapshot: %u bytes\n", (unsigned)jpg_len);
     return res;
 }
 
@@ -131,6 +136,8 @@ inline bool startCameraServer(uint16_t port = STREAM_SERVER_PORT) {
     config.ctrl_port = port + 10;
     config.max_open_sockets = 4;
     config.lru_purge_enable = true;
+    config.send_wait_timeout = 3;
+    config.recv_wait_timeout = 3;
 
     httpd_uri_t stream_uri = {
         .uri       = "/stream",

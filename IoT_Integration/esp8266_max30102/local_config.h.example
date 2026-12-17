@@ -1,0 +1,4 @@
+// Copy this file to local_config.h (ignored by Git) and set the exact 64-char DEVICE_API_TOKEN from .env.
+#pragma once
+
+#define PBL4_DEVICE_TOKEN "replace_with_exact_64_char_DEVICE_API_TOKEN_from_env"

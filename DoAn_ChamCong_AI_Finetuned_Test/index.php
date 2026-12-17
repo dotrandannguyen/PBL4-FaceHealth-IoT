@@ -279,6 +279,11 @@ if ($action === 'kiosk_recognition_status' && $method === 'GET') {
     return;
 }
 
+if ($action === 'kiosk_touch_status' && $method === 'GET') {
+    $kioskController->touchStatus();
+    return;
+}
+
 if ($action === 'kiosk_camera_frame' && $method === 'GET') {
     $kioskController->cameraFrame();
     return;
@@ -560,7 +565,7 @@ if ($action === 'attendance_image_out' && $method === 'GET') {
     return;
 }
 
-if (in_array($action, ['index', 'dashboard', 'create', 'store', 'edit', 'update', 'delete_employee', 'soft_delete_employee', 'restore_employee', 'login', 'logout', 'shifts', 'assign_shift', 'bulk_assign_shift', 'copy_week_shifts', 'unassign_shift', 'create_shift', 'update_shift', 'delete_shift', 'disable_shift', 'enable_shift', 'attendance', 'attendance_manual', 'monthly_attendance', 'live_attendance_feed', 'devices', 'scan_history_image', 'health', 'monitoring', 'attendance_image_in', 'attendance_image_out', 'my', 'my_attendance_image_in', 'my_attendance_image_out', 'internal_face_gallery', 'face_image', 'face_camera_frame', 'face_enrollment_preview', 'face_recognition_start', 'face_recognition_status', 'man-hinh-cham-cong', 'kiosk_record_attendance', 'kiosk_attendance_cancel', 'kiosk_recognition_start', 'kiosk_recognition_status', 'kiosk_camera_frame', 'kiosk_enrollment_status', ...array_keys($faceEnrollmentActions)], true)) {
+if (in_array($action, ['index', 'dashboard', 'create', 'store', 'edit', 'update', 'delete_employee', 'soft_delete_employee', 'restore_employee', 'login', 'logout', 'shifts', 'assign_shift', 'bulk_assign_shift', 'copy_week_shifts', 'unassign_shift', 'create_shift', 'update_shift', 'delete_shift', 'disable_shift', 'enable_shift', 'attendance', 'attendance_manual', 'monthly_attendance', 'live_attendance_feed', 'devices', 'scan_history_image', 'health', 'monitoring', 'attendance_image_in', 'attendance_image_out', 'my', 'my_attendance_image_in', 'my_attendance_image_out', 'internal_face_gallery', 'face_image', 'face_camera_frame', 'face_enrollment_preview', 'face_recognition_start', 'face_recognition_status', 'man-hinh-cham-cong', 'kiosk_record_attendance', 'kiosk_attendance_cancel', 'kiosk_recognition_start', 'kiosk_recognition_status', 'kiosk_touch_status', 'kiosk_camera_frame', 'kiosk_enrollment_status', ...array_keys($faceEnrollmentActions)], true)) {
     $allowedMethods = match ($action) {
         'login' => 'GET, POST',
         'store', 'update', 'delete_employee', 'logout', 'soft_delete_employee', 'restore_employee', 'assign_shift', 'bulk_assign_shift', 'copy_week_shifts', 'unassign_shift', 'create_shift', 'update_shift', 'delete_shift', 'disable_shift', 'enable_shift', 'kiosk_record_attendance', 'kiosk_attendance_cancel', 'kiosk_recognition_start', 'attendance_manual' => 'POST',

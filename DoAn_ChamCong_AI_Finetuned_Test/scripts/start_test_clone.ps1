@@ -105,7 +105,7 @@ require $root . '/Model/Database/Database.php';
 Database::assertFineTunedCloneConnection();
 $pdo = Database::getConnection();
 $identity = $pdo->query('SELECT DATABASE() AS db, CURRENT_USER() AS account')->fetch(PDO::FETCH_ASSOC);
-if (!is_array($identity) || ($identity['db'] ?? '') !== 'doan_chamcong_ai_finetuned_test' || !str_starts_with(strtolower((string)($identity['account'] ?? '')), 'pbl4_finetuned_app@127.0.0.1')) {
+if (!is_array($identity) || ($identity['db'] ?? '') !== 'doan_chamcong_ai_finetuned_test' || (!str_starts_with(strtolower((string)($identity['account'] ?? '')), 'pbl4_finetuned_app@127.0.0.1') && !str_starts_with(strtolower((string)($identity['account'] ?? '')), 'pbl4_finetuned_app@localhost'))) {
     fwrite(STDERR, "CLONE_DB_BOUNDARY_FAILED\n");
     exit(3);
 }
@@ -121,7 +121,7 @@ try {
     $probeResult = @(& $Php $probeFile 2>&1)
     $probeExit = $LASTEXITCODE
     $probeText = [string]::Join(' ', $probeResult)
-    if ($probeExit -ne 0 -or -not $probeText.StartsWith($Target + [char]9) -or $probeText -notmatch 'pbl4_finetuned_app@127\.0\.0\.1' -or $probeText -notmatch 'CLONE_SCHEMA_OK') {
+    if ($probeExit -ne 0 -or -not $probeText.StartsWith($Target + [char]9) -or $probeText -notmatch 'pbl4_finetuned_app@(127\.0\.0\.1|localhost)' -or $probeText -notmatch 'CLONE_SCHEMA_OK') {
         throw "Clone DB/schema probe failed: $probeText"
     }
     Write-Output 'Verified clone database account and required schema.'

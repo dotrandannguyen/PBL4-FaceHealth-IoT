@@ -55,13 +55,33 @@
     let enrollmentState = 'IDLE';
     let enrollmentScanLock = false;
     let lastEnrollmentNotice = '';
+    let touchActive = false;
+    let activeTriggerId = '';
+    let handledTriggerId = '';
+    let touchTimer = null;
+    let touchBusy = false;
+    const TOUCH_STATUS_POLL_MS = 350;
+
+    const enterStandby = () => {
+        stopPreview();
+        cameraAvailable = false;
+        window.clearTimeout(autoScanTimer);
+        autoScanTimer = null;
+        if (!scanLocked && !enrollmentScanLock) {
+            camera.hidden = true;
+            resultFrame.hidden = true;
+            cameraEmpty.hidden = false;
+            cameraEmpty.textContent = 'Đặt ngón tay lên cảm biến để bật camera chấm công.';
+            setStatus('Chờ đặt tay lên cảm biến', 'idle');
+            hint.textContent = 'Camera đang ở chế độ nghỉ. Đặt tay lên cảm biến để bắt đầu.';
+            hint.hidden = false;
+        }
+    };
 
     const scheduleAutoScan = (delay) => {
-        if (document.hidden || autoScanTimer !== null) return;
-        autoScanTimer = window.setTimeout(() => {
-            autoScanTimer = null;
-            void runScan();
-        }, delay);
+        // In Touch-to-Wake mode (2A), ESP8266 triggers recognition via :8082/api/iot/start
+        // so Kiosk does not run competing auto-scans while idle.
+        return;
     };
 
     const resultUi = resultOverlay && resultCard && resultTitle && resultGreeting && resultMessage
@@ -75,14 +95,9 @@
             onHidden: () => {
                 scanLocked = false;
                 if (enrollmentScanLock) return;
-                if (deviceReady && cameraAvailable) {
-                    setStatus('Nhìn vào camera', 'idle');
-                    hint.hidden = true;
-                    scheduleAutoScan(900);
-                } else if (deviceReady) {
-                    setStatus('Camera chưa sẵn sàng', 'offline');
-                    hint.hidden = true;
-                }
+                if (activeTriggerId) handledTriggerId = activeTriggerId;
+                touchActive = false;
+                enterStandby();
             },
         })
         : null;
@@ -171,12 +186,16 @@
             if (state === 'IDLE') {
                 enrollmentPanel.hidden = true;
                 updateEnrollmentRing({}, state);
-                if (enrollmentState !== 'IDLE') {
+                const wasLocked = enrollmentScanLock;
+                enrollmentScanLock = false;
+                if (enrollmentState !== 'IDLE' || wasLocked) {
                     enrollmentState = 'IDLE';
                     if (!scanLocked) {
-                        setStatus('Nhìn vào camera', 'idle');
-                        hint.hidden = true;
-                        startPreview();
+                        if (touchActive) {
+                            if (!previewEnabled) startPreview();
+                        } else {
+                            enterStandby();
+                        }
                     }
                 }
                 return;
@@ -206,14 +225,17 @@
                     : 'Hãy làm theo hướng dẫn trên màn hình.'));
             if (state === 'ENROLLING') {
                 enrollmentScanLock = true;
+                if (!previewEnabled) startPreview();
                 setStatus('Đang đăng ký khuôn mặt…', 'processing');
             } else if (state === 'AWAITING_CONFIRMATION') {
                 enrollmentScanLock = true;
+                if (!previewEnabled) startPreview();
                 enrollmentMessage.textContent = 'Đã đủ 5 ảnh. Quản lý đang kiểm tra và xác nhận lưu.';
                 setStatus('Đã chụp đủ 5 góc · Chờ quản lý xác nhận', 'processing');
             } else if (state === 'MANUAL_FALLBACK') {
                 updateEnrollmentRing({}, state);
                 enrollmentScanLock = true;
+                if (!previewEnabled) startPreview();
                 enrollmentMessage.textContent = 'Tự động đã tạm dừng. Quản lý có thể chuyển sang chụp thủ công.';
                 setStatus('Cần quản lý tiếp tục đăng ký', 'error');
             } else if (state === 'OFFLINE' || state === 'FAILED' || state === 'EXPIRED') {
@@ -256,6 +278,51 @@
             enrollmentBusy = false;
             window.clearTimeout(enrollmentTimer);
             enrollmentTimer = window.setTimeout(refreshEnrollmentStatus, ENROLLMENT_STATUS_POLL_MS);
+        }
+    };
+
+    const refreshTouchStatus = async () => {
+        if (!deviceReady || document.hidden || touchBusy) return;
+        touchBusy = true;
+        try {
+            const response = await fetch(`/?action=kiosk_touch_status&ts=${Date.now()}`, {
+                credentials: 'same-origin', cache: 'no-store',
+            });
+            const payload = await readJson(response);
+            if (response.ok && payload.success && !enrollmentScanLock) {
+                const isActive = payload.active === true;
+                const triggerId = String(payload.trigger_id || '');
+                const touchState = String(payload.state || 'RECOGNIZING');
+                if (isActive && triggerId && triggerId !== handledTriggerId) {
+                    touchActive = true;
+                    activeTriggerId = triggerId;
+                    if (touchState === 'RECOGNIZING') {
+                        if (!scanLocked) {
+                            setStatus('Đã phát hiện chạm tay · Đang nhận diện…', 'processing');
+                            hint.hidden = true;
+                            if (!previewEnabled) startPreview();
+                        }
+                    } else if (touchState === 'RESULT') {
+                        handledTriggerId = triggerId;
+                        if (payload.matched === true) {
+                            const name = typeof payload.ho_ten === 'string' ? payload.ho_ten.trim() : '';
+                            const code = payload.ma_nv ? `Mã nhân viên: NV${String(payload.ma_nv).padStart(3, '0')}. Giữ tay để đo sức khỏe.` : 'Giữ tay để đo sức khỏe.';
+                            finish('preview', 'Đã nhận diện · Đang đo sức khỏe', code, name ? `Xin chào, ${name}!` : '');
+                        } else {
+                            finish('error', 'Không nhận diện được', 'Vui lòng nhìn thẳng camera và đặt lại tay.');
+                        }
+                    }
+                } else if (!isActive && touchActive) {
+                    touchActive = false;
+                    if (!scanLocked) enterStandby();
+                }
+            }
+        } catch {
+            // Ignore transient polling errors; next tick retries.
+        } finally {
+            touchBusy = false;
+            window.clearTimeout(touchTimer);
+            touchTimer = window.setTimeout(refreshTouchStatus, TOUCH_STATUS_POLL_MS);
         }
     };
 
@@ -303,9 +370,8 @@
                     cameraEmpty.hidden = true;
                     hint.textContent = defaultHint;
                     if (!scanLocked && status.dataset.state === 'offline') {
-                        setStatus('Nhìn vào camera', 'idle');
+                        setStatus(touchActive ? 'Đang nhận diện…' : 'Nhìn vào camera', touchActive ? 'processing' : 'idle');
                     }
-                    if (!scanLocked) scheduleAutoScan(500);
                     resolve();
                 };
                 camera.onerror = () => {
@@ -598,26 +664,35 @@
         if (document.hidden) {
             stopPreview();
             window.clearTimeout(enrollmentTimer);
+            window.clearTimeout(touchTimer);
             window.clearTimeout(autoScanTimer);
             autoScanTimer = null;
         } else if (!scanLocked && deviceReady) {
-            startPreview();
+            if (enrollmentScanLock || touchActive) {
+                startPreview();
+            } else {
+                enterStandby();
+            }
             void refreshEnrollmentStatus();
+            void refreshTouchStatus();
         }
     });
     window.addEventListener('pagehide', () => {
         stopPreview();
         resultUi?.hide();
         window.clearTimeout(enrollmentTimer);
+        window.clearTimeout(touchTimer);
         window.clearTimeout(autoScanTimer);
         autoScanTimer = null;
         enrollmentTimer = null;
+        touchTimer = null;
     });
 
     updateClock();
     window.setInterval(updateClock, 1000);
     if (deviceReady) {
-        startPreview();
+        enterStandby();
         void refreshEnrollmentStatus();
+        void refreshTouchStatus();
     }
 })();

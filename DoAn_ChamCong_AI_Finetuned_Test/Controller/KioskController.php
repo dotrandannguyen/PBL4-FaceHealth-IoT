@@ -204,6 +204,37 @@ final class KioskController
         require __DIR__ . '/../View/attendance/kiosk.php';
     }
 
+    /** Report whether ESP8266 MAX30102 has an active finger touch or recognition result (TTL 15s). */
+    public function touchStatus(): void
+    {
+        $this->requireKioskAccess();
+        $path = dirname(__DIR__) . '/runtime/kiosk_touch_trigger.json';
+        if (!is_file($path)) {
+            $this->jsonResponse(['success' => true, 'active' => false], 200);
+        }
+        $raw = @file_get_contents($path);
+        $data = is_string($raw) ? json_decode($raw, true) : null;
+        if (!is_array($data) || empty($data['active'])) {
+            $this->jsonResponse(['success' => true, 'active' => false], 200);
+        }
+        $triggeredAt = isset($data['triggered_at']) ? (int)$data['triggered_at'] : 0;
+        $age = time() - $triggeredAt;
+        if ($age < 0 || $age > 15) {
+            @unlink($path);
+            $this->jsonResponse(['success' => true, 'active' => false], 200);
+        }
+        $this->jsonResponse([
+            'success' => true,
+            'active' => true,
+            'trigger_id' => (string)($data['trigger_id'] ?? ''),
+            'state' => (string)($data['state'] ?? 'RECOGNIZING'),
+            'matched' => ($data['matched'] ?? false) === true,
+            'ma_nv' => isset($data['ma_nv']) && is_int($data['ma_nv']) ? $data['ma_nv'] : null,
+            'ho_ten' => is_string($data['ho_ten'] ?? null) ? $data['ho_ten'] : '',
+            'age_seconds' => $age,
+        ], 200);
+    }
+
     /** Local kiosk camera proxy; does not expose the admin camera API to guests. */
     public function cameraFrame(): void
     {

@@ -272,7 +272,12 @@ class FramePump:
 def open_camera():
     source_type = os.getenv("AI1_CAMERA_SOURCE", "webcam").strip().lower()
     if source_type in {"esp32", "esp32cam", "mjpeg"}:
-        source = Esp32MjpegSource(os.getenv("AI1_ESP32_STREAM_URL", DEFAULT_ESP32_STREAM_URL))
+        esp32_stale = float(os.getenv("AI1_ESP32_STALE_SECONDS", "2.0"))
+        source = Esp32MjpegSource(
+            os.getenv("AI1_ESP32_STREAM_URL", DEFAULT_ESP32_STREAM_URL),
+            stale_seconds=esp32_stale,
+        )
+        return FramePump(source, stale_seconds=esp32_stale)
     elif source_type == "webcam":
         source = WebcamSource()
     else:

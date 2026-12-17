@@ -15,7 +15,8 @@ final class FaceEmbeddingBO extends DataBO
         array $samples,
         string $expectedRevision,
         ?array &$saveContext = null,
-        bool $demoUnverifiedConfirmed = false
+        bool $demoUnverifiedConfirmed = false,
+        ?array $approvedManualReview = null
     ): array {
         if ($employeeId < 1) {
             throw new InvalidArgumentException('Mã nhân viên phải là số nguyên dương.');
@@ -74,7 +75,8 @@ final class FaceEmbeddingBO extends DataBO
             $samples,
             $expectedRevision,
             $saveContext,
-            $demoUnverifiedConfirmed
+            $demoUnverifiedConfirmed,
+            $approvedManualReview
         );
     }
 }

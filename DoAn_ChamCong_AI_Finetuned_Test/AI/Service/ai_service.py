@@ -92,6 +92,18 @@ def _face_bbox_area(face):
     return width * height
 
 
+def _select_foreground_faces(faces, min_area_ratio=2.0):
+    """Ignore tiny distant background faces when one foreground subject clearly dominates."""
+    if not faces or len(faces) <= 1:
+        return faces
+    ranked = sorted(faces, key=_face_bbox_area, reverse=True)
+    largest_area = _face_bbox_area(ranked[0])
+    second_area = _face_bbox_area(ranked[1])
+    if largest_area > 0.0 and (second_area <= 0.0 or largest_area >= second_area * float(min_area_ratio)):
+        return [ranked[0]]
+    return ranked
+
+
 def _face_sharpness(frame, bbox):
     if not isinstance(bbox, (list, tuple, np.ndarray)) or len(bbox) != 4:
         return 0.0
@@ -1080,6 +1092,10 @@ class AIRuntime:
                     raise RuntimeError("GALLERY_UNAVAILABLE")
                 gallery = self._gallery
 
+            is_esp32 = os.getenv("AI1_CAMERA_SOURCE", "webcam").strip().lower() in {"esp32", "esp32cam", "mjpeg"}
+            max_frame_age = float(os.getenv("AI1_ESP32_STALE_SECONDS", "2.0")) if is_esp32 else 0.75
+            min_sharpness = 12.0 if is_esp32 else 20.0
+
             for index in range(3):
                 if not self._recognition_session_running(session_id):
                     raise RuntimeError("SESSION_ABORTED")
@@ -1090,7 +1106,7 @@ class AIRuntime:
                     try:
                         raw, frame, sequence, captured_at = self.fetch_camera_snapshot()
                         age = time.monotonic() - captured_at
-                        if (sequence > last_sequence and age <= 0.75 and age >= -0.1):
+                        if (sequence > last_sequence and age <= max_frame_age and age >= -0.1):
                             packet = raw, frame, sequence, captured_at
                             break
                     except Exception as exc:
@@ -1100,7 +1116,7 @@ class AIRuntime:
                     raise RuntimeError("STALE_FRAME" if failure is None else "CAMERA_TIMEOUT")
 
                 raw, frame, last_sequence, last_capture_time = packet
-                faces = self.engine.detect_embeddings(frame)
+                faces = _select_foreground_faces(self.engine.detect_embeddings(frame))
                 if not self._recognition_session_running(session_id):
                     raise RuntimeError("SESSION_ABORTED")
                 if len(faces) != 1:
@@ -1110,7 +1126,7 @@ class AIRuntime:
                 if embedding.shape != (EMBEDDING_DIMENSIONS,):
                     raise RuntimeError("INVALID_EMBEDDING")
                 sharpness = _face_sharpness(frame, face.get("bbox"))
-                if not np.isfinite(sharpness) or sharpness < 20.0:
+                if not np.isfinite(sharpness) or sharpness < min_sharpness:
                     raise RuntimeError("BLUR")
                 captured.append({
                     "raw": raw,

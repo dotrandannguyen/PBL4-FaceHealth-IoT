@@ -183,9 +183,13 @@ def assess_capture_quality(frame, face, center_tolerance=(0.18, 0.16),
         brightness = float(gray.mean())
     except cv2.error:
         return rejected("Ảnh camera không hợp lệ.")
-    if not np.isfinite(brightness) or brightness < 40 or brightness > 225:
+    is_esp32 = os.getenv("AI1_CAMERA_SOURCE", "webcam").strip().lower() in {"esp32", "esp32cam", "mjpeg"}
+    min_brightness = 25 if is_esp32 else 40
+    max_brightness = 240 if is_esp32 else 225
+    min_sharpness = 12 if is_esp32 else 20
+    if not np.isfinite(brightness) or brightness < min_brightness or brightness > max_brightness:
         return rejected("Ánh sáng chưa phù hợp. Chiếu sáng đều khuôn mặt.")
-    if not np.isfinite(sharpness) or sharpness < 20:
+    if not np.isfinite(sharpness) or sharpness < min_sharpness:
         return rejected("Ảnh chưa rõ. Giữ yên và kiểm tra nét camera.")
     return {"ready": True, "instruction": "Đúng hướng, giữ yên.",
             "sharpness": sharpness, "brightness": brightness}

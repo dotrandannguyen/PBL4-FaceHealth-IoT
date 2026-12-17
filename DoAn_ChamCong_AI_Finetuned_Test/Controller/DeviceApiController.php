@@ -132,8 +132,15 @@ final class DeviceApiController
             }
         }
 
+        $triggerId = bin2hex(random_bytes(8));
         try {
             Database::assertFineTunedCloneConnection();
+            $this->writeKioskTouchState([
+                'active' => true,
+                'trigger_id' => $triggerId,
+                'state' => 'RECOGNIZING',
+                'triggered_at' => time(),
+            ]);
             $ai = new AiClient();
             $health = $ai->health();
             if (($health['success'] ?? false) !== true || empty($health['model_ready'])
@@ -141,27 +148,49 @@ final class DeviceApiController
                 || ($health['model_sha256'] ?? '') !== '38bcf8038914effe0b6172012d5d76dbf183c5c5025edac5ee7656cdec1e1373'
                 || empty($health['threshold_configuration_valid'])
                 || (int)($health['embedding_dimensions'] ?? 0) !== 512) {
+                $this->writeKioskTouchState(null);
                 $this->jsonResponse(['ok' => false, 'code' => 'AI_PROFILE_NOT_READY', 'message' => 'AI Fine-tuned chưa sẵn sàng.'], 503);
             }
             if (empty($health['gallery_ready'])) {
                 $gallery = (new FaceEmbeddingBO())->findAllForInternalGallery();
                 if ($gallery === []) {
+                    $this->writeKioskTouchState(null);
                     $this->jsonResponse(['ok' => false, 'code' => 'GALLERY_EMPTY', 'message' => 'Gallery Fine-tuned đang trống.'], 503);
                 }
                 $sync = $ai->syncGallery($gallery);
                 if (($sync['success'] ?? false) !== true
                     || (int)($sync['embedding_count'] ?? -1) !== count($gallery)
                     || (int)($sync['invalid_count'] ?? -1) !== 0) {
+                    $this->writeKioskTouchState(null);
                     $this->jsonResponse(['ok' => false, 'code' => 'GALLERY_SYNC_FAILED', 'message' => 'Không thể đồng bộ gallery Fine-tuned.'], 503);
                 }
             }
-            if ((new CameraFrameClient())->captureSnapshot() === null) {
+            // Retry briefly so a cold-start ESP32-CAM waking from Standby can deliver its first frame.
+            $cameraClient = new CameraFrameClient();
+            $snapshot = null;
+            for ($attempt = 0; $attempt < 5; $attempt++) {
+                $snapshot = $cameraClient->captureSnapshot();
+                if ($snapshot !== null) break;
+                if ($attempt < 4) usleep(450000);
+            }
+            if ($snapshot === null) {
+                $this->writeKioskTouchState(null);
                 $this->jsonResponse(['ok' => false, 'code' => 'CAMERA_SOURCE_UNAVAILABLE', 'message' => 'Không nhận được frame mới từ camera dùng chung.'], 503);
             }
 
-            $started = $ai->startRecognitionSession();
-            $aiSessionId = strtolower((string)($started['session_id'] ?? ''));
-            if (($started['success'] ?? false) !== true || !preg_match('/^[a-f0-9]{32}$/D', $aiSessionId)) {
+            $started = null;
+            $aiSessionId = '';
+            for ($attempt = 0; $attempt < 4; $attempt++) {
+                $started = $ai->startRecognitionSession();
+                $aiSessionId = strtolower((string)($started['session_id'] ?? ''));
+                if (($started['success'] ?? false) === true && preg_match('/^[a-f0-9]{32}$/D', $aiSessionId)) {
+                    break;
+                }
+                if (empty($started['busy']) || $attempt >= 3) break;
+                usleep(500000);
+            }
+            if (!is_array($started) || ($started['success'] ?? false) !== true || !preg_match('/^[a-f0-9]{32}$/D', $aiSessionId)) {
+                $this->writeKioskTouchState(null);
                 $this->jsonResponse(['ok' => false, 'code' => 'AI_RECOGNITION_UNAVAILABLE', 'message' => 'AI1 chưa thể bắt đầu nhận diện.'], 503);
             }
             $deadline = microtime(true) + 20.0;
@@ -174,27 +203,49 @@ final class DeviceApiController
 
             if (!isset($recognition) || strtoupper((string)($recognition['state'] ?? '')) !== 'COMPLETED'
                 || ($recognition['success'] ?? false) !== true) {
+                $this->writeKioskTouchState(null);
                 $this->jsonResponse(['ok' => false, 'code' => 'AI_RECOGNITION_TIMEOUT', 'message' => 'AI chưa hoàn tất nhận diện trong thời gian cho phép.'], 504);
             }
             $result = $recognition['result'] ?? null;
             if (!is_array($result) || ($result['recognized'] ?? false) !== true) {
+                $this->writeKioskTouchState([
+                    'active' => true,
+                    'trigger_id' => $triggerId,
+                    'state' => 'RESULT',
+                    'matched' => false,
+                    'ma_nv' => null,
+                    'ho_ten' => '',
+                    'triggered_at' => time(),
+                ]);
                 $this->jsonResponse(['ok' => true, 'matched' => false, 'state' => 'UNKNOWN', 'message' => 'Không nhận diện được nhân viên đã đăng ký.'], 200);
             }
             $employeeId = $this->positiveInteger($result['ma_nv'] ?? null);
             if ($employeeId === null) {
+                $this->writeKioskTouchState(null);
                 $this->jsonResponse(['ok' => false, 'code' => 'AI_IDENTITY_INVALID', 'message' => 'AI trả về danh tính không hợp lệ.'], 503);
             }
 
+            $employeeName = is_string($result['ho_ten'] ?? null) ? $result['ho_ten'] : '';
             $sessionId = (new IoTHealthSessionStore())->issue($employeeId, $deviceFingerprint);
+            $this->writeKioskTouchState([
+                'active' => true,
+                'trigger_id' => $triggerId,
+                'state' => 'RESULT',
+                'matched' => true,
+                'ma_nv' => $employeeId,
+                'ho_ten' => $employeeName,
+                'triggered_at' => time(),
+            ]);
             $this->jsonResponse([
                 'ok' => true,
                 'matched' => true,
                 'state' => 'VERIFIED',
                 'session_id' => $sessionId,
-                'name' => is_string($result['ho_ten'] ?? null) ? $result['ho_ten'] : '',
+                'name' => $employeeName,
                 'message' => 'AI đã xác minh danh tính. Có thể gửi số đo cảm biến.',
             ], 200);
         } catch (Throwable $exception) {
+            $this->writeKioskTouchState(null);
             error_log('IoT recognition start failed: ' . get_class($exception));
             $this->jsonResponse(['ok' => false, 'code' => 'IOT_RECOGNITION_UNAVAILABLE', 'message' => 'Không thể xác minh danh tính qua AI1.'], 503);
         }
@@ -292,7 +343,27 @@ final class DeviceApiController
         if ($result['state'] === 'ALREADY_SAVED') {
             $this->jsonResponse(['ok' => true, 'code' => 'IOT_SESSION_ALREADY_SAVED', 'persisted' => true, 'ma_sk' => $result['reading_id']], 200);
         }
+        $this->writeKioskTouchState(null);
         $this->jsonResponse(['ok' => true, 'code' => 'IOT_SESSION_ABORTED', 'aborted' => true], 200);
+    }
+
+    private function writeKioskTouchState(?array $state): void
+    {
+        $runtimeDir = dirname(__DIR__) . '/runtime';
+        $path = $runtimeDir . '/kiosk_touch_trigger.json';
+        if ($state === null) {
+            if (is_file($path)) {
+                @unlink($path);
+            }
+            return;
+        }
+        if (!is_dir($runtimeDir) && !@mkdir($runtimeDir, 0775, true) && !is_dir($runtimeDir)) {
+            return;
+        }
+        $encoded = json_encode($state, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if (is_string($encoded)) {
+            @file_put_contents($path, $encoded, LOCK_EX);
+        }
     }
 
     /** Legacy direct MaNV writes are disabled; use AI-bound /api/iot sessions. */

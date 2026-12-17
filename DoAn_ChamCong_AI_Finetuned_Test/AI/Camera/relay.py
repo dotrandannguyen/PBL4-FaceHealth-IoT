@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import atexit
 import logging
+import os
 import threading
 import time
 
@@ -15,8 +16,30 @@ app = Flask(__name__)
 _source = None
 _lock = threading.Lock()
 _last_retry = 0.0
+_last_frame_request = 0.0
 _last_error: str | None = None
 _last_logged_state = 'idle'
+_IDLE_RELEASE_SECONDS = float(os.getenv('CAMERA_IDLE_RELEASE_SECONDS', '6.0'))
+
+
+def _idle_reaper():
+    global _source, _last_logged_state
+    while True:
+        time.sleep(2.0)
+        with _lock:
+            if (_source is not None
+                    and _last_frame_request > 0.0
+                    and time.monotonic() - _last_frame_request > _IDLE_RELEASE_SECONDS):
+                try:
+                    _source.release()
+                except Exception:
+                    pass
+                _source = None
+                _last_logged_state = 'idle'
+                log_event("CAMERA", "INFO", "Camera chuyển về chế độ nghỉ do không có yêu cầu hình.")
+
+
+threading.Thread(target=_idle_reaper, daemon=True, name='camera-relay-idle-reaper').start()
 
 
 def _camera_source():
@@ -63,9 +86,10 @@ def health():
 
 @app.get('/internal/camera/frame')
 def frame():
-    global _last_error, _last_logged_state
+    global _last_error, _last_logged_state, _last_frame_request
     if request.remote_addr not in {'127.0.0.1', '::1'}:
         return jsonify({'success': False, 'message': 'Local requests only.'}), 403
+    _last_frame_request = time.monotonic()
     source = _camera_source()
     if source is None:
         detail = _last_error or 'Không khởi tạo được camera relay.'

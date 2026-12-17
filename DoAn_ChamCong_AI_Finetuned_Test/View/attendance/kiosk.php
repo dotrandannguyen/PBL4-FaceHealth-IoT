@@ -14,7 +14,8 @@
      data-csrf="<?= htmlspecialchars($csrfToken, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>"
      data-device-id="<?= $deviceId === null ? '' : (int)$deviceId ?>"
      data-device-ready="<?= $deviceId === null ? 'false' : 'true' ?>"
-     data-auto-pilot="<?= !empty($autoPilot) ? 'true' : 'false' ?>">
+     data-auto-pilot="<?= !empty($autoPilot) ? 'true' : 'false' ?>"
+     data-touch-to-wake="<?= !empty($touchToWake) ? 'true' : 'false' ?>">
     <header class="terminal-header">
         <div class="terminal-title">
             <span class="terminal-mark" aria-hidden="true"></span>

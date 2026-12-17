@@ -158,6 +158,7 @@ final class KioskController
     {
         $this->requireKioskAccess();
         $autoPilot = $this->autoPilotEnabled();
+        $touchToWake = getenv('KIOSK_TOUCH_TO_WAKE') === '1';
 
         $device = null;
         $deviceError = null;

@@ -6,6 +6,7 @@
     const deviceId = root.dataset.deviceId || '';
     const deviceReady = root.dataset.deviceReady === 'true' && /^\d+$/.test(deviceId);
     const autoPilot = root.dataset.autoPilot === 'true';
+    const touchToWake = root.dataset.touchToWake === 'true';
     const clock = root.querySelector('[data-terminal-clock]');
     const date = root.querySelector('[data-terminal-date]');
     const status = root.querySelector('[data-terminal-status]');
@@ -79,9 +80,12 @@
     };
 
     const scheduleAutoScan = (delay) => {
-        // In Touch-to-Wake mode (2A), ESP8266 triggers recognition via :8082/api/iot/start
-        // so Kiosk does not run competing auto-scans while idle.
-        return;
+        // In Touch-to-Wake mode (-EnableIoTDeviceApi), ESP8266 triggers recognition via :8082/api/iot/start.
+        if (touchToWake || document.hidden || autoScanTimer !== null) return;
+        autoScanTimer = window.setTimeout(() => {
+            autoScanTimer = null;
+            void runScan();
+        }, delay);
     };
 
     const resultUi = resultOverlay && resultCard && resultTitle && resultGreeting && resultMessage
@@ -95,9 +99,20 @@
             onHidden: () => {
                 scanLocked = false;
                 if (enrollmentScanLock) return;
-                if (activeTriggerId) handledTriggerId = activeTriggerId;
-                touchActive = false;
-                enterStandby();
+                if (touchToWake) {
+                    if (activeTriggerId) handledTriggerId = activeTriggerId;
+                    touchActive = false;
+                    enterStandby();
+                    return;
+                }
+                if (deviceReady && cameraAvailable) {
+                    setStatus('Nhìn vào camera', 'idle');
+                    hint.hidden = true;
+                    scheduleAutoScan(900);
+                } else if (deviceReady) {
+                    setStatus('Camera chưa sẵn sàng', 'offline');
+                    hint.hidden = true;
+                }
             },
         })
         : null;
@@ -191,10 +206,17 @@
                 if (enrollmentState !== 'IDLE' || wasLocked) {
                     enrollmentState = 'IDLE';
                     if (!scanLocked) {
-                        if (touchActive) {
-                            if (!previewEnabled) startPreview();
+                        if (touchToWake) {
+                            if (touchActive) {
+                                if (!previewEnabled) startPreview();
+                            } else {
+                                enterStandby();
+                            }
                         } else {
-                            enterStandby();
+                            setStatus('Nhìn vào camera', 'idle');
+                            hint.hidden = true;
+                            startPreview();
+                            if (deviceReady && cameraAvailable) scheduleAutoScan(900);
                         }
                     }
                 }
@@ -372,6 +394,7 @@
                     if (!scanLocked && status.dataset.state === 'offline') {
                         setStatus(touchActive ? 'Đang nhận diện…' : 'Nhìn vào camera', touchActive ? 'processing' : 'idle');
                     }
+                    if (!touchToWake && !scanLocked) scheduleAutoScan(500);
                     resolve();
                 };
                 camera.onerror = () => {
@@ -668,13 +691,13 @@
             window.clearTimeout(autoScanTimer);
             autoScanTimer = null;
         } else if (!scanLocked && deviceReady) {
-            if (enrollmentScanLock || touchActive) {
+            if (!touchToWake || enrollmentScanLock || touchActive) {
                 startPreview();
             } else {
                 enterStandby();
             }
             void refreshEnrollmentStatus();
-            void refreshTouchStatus();
+            if (touchToWake) void refreshTouchStatus();
         }
     });
     window.addEventListener('pagehide', () => {
@@ -691,8 +714,12 @@
     updateClock();
     window.setInterval(updateClock, 1000);
     if (deviceReady) {
-        enterStandby();
+        if (touchToWake) {
+            enterStandby();
+            void refreshTouchStatus();
+        } else {
+            startPreview();
+        }
         void refreshEnrollmentStatus();
-        void refreshTouchStatus();
     }
 })();

@@ -62,7 +62,7 @@ try {
         $row = $statement->fetch(PDO::FETCH_ASSOC);
         return $row === false ? null : $row;
     };
-    $serviceAt = static fn(DateTimeImmutable $at, int $minimumCheckoutMinutes = 5): AttendanceService => new AttendanceService(null, $timezone, 15, true, static fn(): DateTimeImmutable => $at, $minimumCheckoutMinutes);
+    $serviceAt = static fn(DateTimeImmutable $at, int $minimumCheckoutMinutes = 5): AttendanceService => new AttendanceService(null, $timezone, 15, static fn(): DateTimeImmutable => $at, $minimumCheckoutMinutes);
 
     $dayShift = $makeShift('Rollback regular shift ' . bin2hex(random_bytes(4)), '08:00:00', '17:00:00');
     $assign($dayShift, $today);
@@ -80,8 +80,10 @@ try {
     $assert(($tooSoonCheckout['status'] ?? '') === 'error' && $row !== null && $row['GioRa'] === null, 'a second scan seconds after check-in cannot auto-checkout');
     $checkout = $serviceAt(new DateTimeImmutable($today . ' 16:30:00', $timezone))->process($employeeId, $deviceId, $syntheticEvidence, 'CHECK_OUT');
     $row = $readRecord($today);
-    $assert(($checkout['action'] ?? '') === 'checkout' && $row !== null && str_contains((string)$row['GioRa'], '16:30:00'), '16:30 is recorded as early checkout on the matching work record');
-    $duplicate = $serviceAt(new DateTimeImmutable($today . ' 16:31:00', $timezone))->process($employeeId, $deviceId, $syntheticEvidence, 'CHECK_IN');
+    $assert(($checkout['status'] ?? '') === 'error' && $row !== null && $row['GioRa'] === null, '16:30 cannot close an ongoing shift');
+    $checkout = $serviceAt(new DateTimeImmutable($today . ' 17:00:00', $timezone))->process($employeeId, $deviceId, $syntheticEvidence, 'CHECK_OUT');
+    $assert(($checkout['action'] ?? '') === 'checkout', 'Checkout at the scheduled end succeeds');
+    $duplicate = $serviceAt(new DateTimeImmutable($today . ' 17:01:00', $timezone))->process($employeeId, $deviceId, $syntheticEvidence, 'CHECK_IN');
     $assert(($duplicate['action'] ?? '') === 'completed', 'third same-day punch is blocked after checkout');
 
     $lateShift = $makeShift('Rollback late shift ' . bin2hex(random_bytes(4)), '08:00:00', '17:00:00');
@@ -130,7 +132,9 @@ try {
     $nightCheckout = $serviceAt(new DateTimeImmutable($lateNightNextDay . ' 05:00:00', $timezone))->process($employeeId, $deviceId, $syntheticEvidence, 'CHECK_OUT');
     $nightRead->execute([$employeeId, $lateNightShift]);
     $nightRow = $nightRead->fetch(PDO::FETCH_ASSOC);
-    $assert(($nightCheckout['action'] ?? '') === 'checkout' && is_array($nightRow) && str_contains((string)$nightRow['GioRa'], '05:00:00'), 'valid overnight early checkout remains available');
+    $assert(($nightCheckout['status'] ?? '') === 'error' && is_array($nightRow) && $nightRow['GioRa'] === null, 'Overnight shift also disallows exit before the end');
+    $nightCheckout = $serviceAt(new DateTimeImmutable($lateNightNextDay . ' 06:00:00', $timezone))->process($employeeId, $deviceId, $syntheticEvidence, 'CHECK_OUT');
+    $assert(($nightCheckout['action'] ?? '') === 'checkout', 'Overnight checkout succeeds at the scheduled end');
 } catch (Throwable $exception) {
     $failed++;
     fwrite(STDERR, 'FAIL - integration fixture error: ' . $exception->getMessage() . "\n");

@@ -61,7 +61,7 @@ final class AttendanceController
         $error = null;
         $keyword = trim((string)($_GET['keyword'] ?? ''));
         $status = trim((string)($_GET['status'] ?? ''));
-        $allowedStatuses = ['', 'not_checked', 'anomalous', 'on_time_in', 'late', 'working', 'on_time_out', 'early', 'completed'];
+        $allowedStatuses = ['', 'not_checked', 'anomalous', 'on_time_in', 'late', 'working', 'on_time_out', 'completed'];
         $page = filter_var($_GET['page'] ?? 1, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         $limit = filter_var($_GET['limit'] ?? 20, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 100]]);
         $page = is_int($page) ? $page : 1;

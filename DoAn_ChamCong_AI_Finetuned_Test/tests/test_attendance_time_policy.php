@@ -53,7 +53,7 @@ $classified = [
     ['00:08:30', null, 'Bất thường', 'Đang làm việc'],
     ['07:45:00', null, 'Đúng giờ', 'Đang làm việc'],
     ['08:10:00', null, 'Đi trễ (10 phút)', 'Đang làm việc'],
-    ['08:00:00', '16:30:00', 'Đúng giờ', 'Về sớm (30 phút)'],
+    ['08:00:00', '16:30:00', 'Đúng giờ', 'Bất thường'],
     ['08:00:00', '17:00:00', 'Đúng giờ', 'Đúng giờ'],
 ];
 foreach ($classified as [$entry, $exit, $expectedEntry, $expectedExit]) {
@@ -63,11 +63,11 @@ foreach ($classified as [$entry, $exit, $expectedEntry, $expectedExit]) {
     if (!$ok) $failed++;
 }
 $overnightClassification = AttendanceTimePolicy::classify('22:00:00', '06:00:00', '2026-12-03 22:00:00', '2026-12-04 05:00:00');
-$ok = $overnightClassification['entry'] === 'Đúng giờ' && $overnightClassification['exit'] === 'Về sớm (60 phút)';
+$ok = $overnightClassification['entry'] === 'Đúng giờ' && $overnightClassification['exit'] === 'Bất thường';
 echo ($ok ? 'PASS' : 'FAIL') . " - overnight checkout status uses next calendar day\n";
 if (!$ok) $failed++;
 $overnightLateCheckin = AttendanceTimePolicy::classify('22:00:00', '06:00:00', '2026-12-04 00:08:00', '2026-12-04 05:00:00');
-$ok = $overnightLateCheckin['entry'] === 'Đi trễ (128 phút)' && $overnightLateCheckin['exit'] === 'Về sớm (60 phút)';
+$ok = $overnightLateCheckin['entry'] === 'Đi trễ (128 phút)' && $overnightLateCheckin['exit'] === 'Bất thường';
 echo ($ok ? 'PASS' : 'FAIL') . " - post-midnight check-in is attached to prior overnight shift\n";
 if (!$ok) $failed++;
 exit($failed === 0 ? 0 : 1);

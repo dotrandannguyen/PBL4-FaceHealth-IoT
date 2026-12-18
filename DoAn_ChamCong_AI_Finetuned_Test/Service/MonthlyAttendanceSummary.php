@@ -84,7 +84,7 @@ final class MonthlyAttendanceSummary
         $clock = $asOf ?? new DateTimeImmutable('now', $zone);
         $days = [];
         $workedOrRequiredDates = [];
-        $summary = ['work_days'=>0, 'regular_seconds'=>0, 'overtime_seconds'=>0, 'late'=>0, 'early'=>0, 'missing'=>0, 'absent'=>0, 'holidays'=>0, 'leave_days'=>0];
+        $summary = ['work_days'=>0, 'regular_seconds'=>0, 'overtime_seconds'=>0, 'late'=>0, 'missing'=>0, 'absent'=>0, 'holidays'=>0, 'leave_days'=>0];
         $overtimeUnavailable = false;
         foreach ($rows as $row) {
             if (!self::inRange($row, $fromDate, $toDate)) {
@@ -114,7 +114,6 @@ final class MonthlyAttendanceSummary
             $entry = (string)($row['TrangThaiVao'] ?? $statuses['entry'] ?? '');
             $exit = (string)($row['TrangThaiRa'] ?? $statuses['exit'] ?? '');
             $summary['late'] += (int)str_starts_with($entry, 'Đi trễ');
-            $summary['early'] += (int)str_starts_with($exit, 'Về sớm');
             // A shift with no punches is either upcoming, excused, or absent;
             // it is never also an incomplete punch pair.
             $missing = ($in !== null || $out !== null)

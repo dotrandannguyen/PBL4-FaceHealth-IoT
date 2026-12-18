@@ -55,7 +55,7 @@ final class ManualAttendanceDAO
         return $this->run('UPDATE PhienChamCongDot SET GioRa=? WHERE MaPhien=? AND GioRa IS NULL AND GioVao<?',[$stamp,$id,$stamp])->rowCount();
     }
     public function closeSessionWithAudit(int $id,string $stamp,string $audit): int {
-        return $this->run("UPDATE PhienChamCong SET GioRa=?,TrangThai='CLOSED',BoSungRa=? WHERE MaPhien=? AND GioRa IS NULL AND BoSungRa IS NULL",[$stamp,$audit,$id])->rowCount();
+        return $this->run("UPDATE PhienChamCong SET GioRa=?,TrangThai='CLOSED',BoSungRa=? WHERE MaPhien=? AND GioRa IS NULL AND BoSungRa IS NULL AND DuKienRa <= ?",[$stamp,$audit,$id,$stamp])->rowCount();
     }
     public function auditRows(array $ids): array {
         if ($ids===[]) return [];

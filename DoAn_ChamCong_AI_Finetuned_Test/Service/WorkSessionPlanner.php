@@ -91,7 +91,7 @@ final class WorkSessionPlanner
         return [
             'late_minutes'=>$actualIn ? max(0,(int)floor(($actualIn->getTimestamp()-$first['start']->getTimestamp())/60)) : null,
             'missing_checkin'=>$actualIn===null && $asOf >= $first['start'],
-            'early_leave_minutes'=>$actualOut ? max(0,(int)floor(($last['end']->getTimestamp()-$actualOut->getTimestamp())/60)) : null,
+
             'missing_checkout'=>$actualIn!==null && $actualOut===null && $asOf >= $last['end'],
         ];
     }

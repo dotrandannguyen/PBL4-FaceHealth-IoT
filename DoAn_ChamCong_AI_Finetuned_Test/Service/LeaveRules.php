@@ -98,7 +98,7 @@ final class LeaveRules {
         $earliest=(new DateTimeImmutable($start,$tz))->modify('-15 minutes')->format('Y-m-d H:i');
         $latest=(new DateTimeImmutable($end,$tz))->modify('+12 hours')->format('Y-m-d H:i');
         self::need($in===''||($actualIn>=$earliest&&$actualIn<$end),'Giờ vào phải nằm trong ca hoặc sớm tối đa 15 phút.');
-        self::need($out===''||$actualOut<=$latest,'Giờ ra không được muộn hơn 12 giờ sau khi ca kết thúc.');
+        self::need($out===''||($actualOut>=$end&&$actualOut<=$latest),'Giờ ra phải từ lúc hết ca và không quá 12 giờ sau ca.');
         return [$shiftId,$before['in'],$before['out'],array_keys($shift['work_days']??[$day=>false])];
     }
     private static function nonConflicting(array $requests,array $candidate): void {

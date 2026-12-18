@@ -191,6 +191,7 @@
     const refreshEnrollmentStatus = async () => {
         if (!deviceReady || document.hidden || enrollmentBusy) return;
         enrollmentBusy = true;
+        const requestStarted = performance.now();
         try {
             const response = await fetch(`/?action=kiosk_enrollment_status&device_id=${encodeURIComponent(deviceId)}&ts=${Date.now()}`, {
                 credentials: 'same-origin', cache: 'no-store',
@@ -235,15 +236,12 @@
                 ? 'Đã thu đủ 5/5 góc'
                 : `Góc ${stepNumber}/5 · ${enrollmentPoseLabels[expectedPose] || 'Đang xác định hướng'}`;
             const dynamicInstruction = window.AI1PoseGuidance && expectedPose
-                ? window.AI1PoseGuidance.instruction({
-                    ...payload,
-                    instruction: payload.quality_instruction || payload.reason || '',
-                }, expectedPose)
+                ? window.AI1PoseGuidance.kioskInstruction(payload, expectedPose, performance.now() - requestStarted)
                 : '';
             enrollmentMessage.textContent = state === 'AWAITING_CONFIRMATION'
                 ? 'Đã đủ 5 ảnh. Quản lý đang kiểm tra và xác nhận lưu.'
                 : (dynamicInstruction || (enrollmentUi
-                    ? enrollmentUi.guidanceFor({ ...payload, state })
+                    ? enrollmentUi.guidanceFor({ ...payload, state, reason: '' })
                     : 'Hãy làm theo hướng dẫn trên màn hình.'));
             if (state === 'ENROLLING') {
                 enrollmentScanLock = true;
@@ -263,7 +261,7 @@
             } else if (state === 'OFFLINE' || state === 'FAILED' || state === 'EXPIRED') {
                 updateEnrollmentRing({}, state);
                 enrollmentMessage.textContent = enrollmentUi
-                    ? enrollmentUi.guidanceFor({ ...payload, state })
+                    ? enrollmentUi.guidanceFor({ ...payload, state, reason: '' })
                     : 'Phiên đăng ký đã dừng. Vui lòng báo quản lý.';
                 enrollmentScanLock = true;
                 setStatus(state === 'OFFLINE' ? 'Camera chưa sẵn sàng' : 'Đăng ký đã tạm dừng', 'error');

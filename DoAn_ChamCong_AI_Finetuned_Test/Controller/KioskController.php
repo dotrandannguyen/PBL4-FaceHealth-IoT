@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../Service/OperationalLogger.php';
 
 require_once __DIR__ . '/../Model/BO/DeviceBO.php';
+require_once __DIR__ . '/../Model/BO/EmployeeBO.php';
 require_once __DIR__ . '/../Model/DeviceModel.php';
 require_once __DIR__ . '/../Service/AttendanceCameraBinding.php';
 require_once __DIR__ . '/../Security/CsrfToken.php';
@@ -20,6 +21,7 @@ final class KioskController
     private const RECOGNITION_SESSION_KEY = 'kiosk_recognition_sessions';
 
     private DeviceBO $devices;
+    private EmployeeBO $employees;
     private KioskAttendanceService $attendance;
     private AiClient $ai;
     private FaceEmbeddingBO $faceEmbeddings;
@@ -27,11 +29,13 @@ final class KioskController
     public function __construct(
         DeviceBO|DeviceModel|null $devices = null,
         ?KioskAttendanceService $attendance = null,
-        FaceEmbeddingBO|FaceEmbeddingModel|null $faceEmbeddings = null
+        FaceEmbeddingBO|FaceEmbeddingModel|null $faceEmbeddings = null,
+        ?EmployeeBO $employees = null
     )
     {
         $this->devices = $devices instanceof DeviceBO ? $devices : new DeviceBO($devices);
         $this->attendance = $attendance ?? new KioskAttendanceService();
+        $this->employees = $employees ?? new EmployeeBO();
         $this->ai = new AiClient();
         $this->faceEmbeddings = $faceEmbeddings instanceof FaceEmbeddingBO ? $faceEmbeddings : new FaceEmbeddingBO($faceEmbeddings);
     }
@@ -231,7 +235,8 @@ final class KioskController
             'state' => (string)($data['state'] ?? 'RECOGNIZING'),
             'matched' => ($data['matched'] ?? false) === true,
             'ma_nv' => isset($data['ma_nv']) && is_int($data['ma_nv']) ? $data['ma_nv'] : null,
-            'ho_ten' => is_string($data['ho_ten'] ?? null) ? $data['ho_ten'] : '',
+            'ho_ten' => isset($data['ma_nv']) && is_int($data['ma_nv']) && $data['ma_nv'] > 0
+                ? ($this->currentEmployeeName($data['ma_nv']) ?? '') : '',
             'age_seconds' => $age,
         ], 200);
     }
@@ -241,6 +246,10 @@ final class KioskController
     {
         $this->requireKioskAccess();
         if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') $this->jsonResponse(['success' => false, 'message' => 'Chỉ chấp nhận GET.'], 405);
+        // A video-preview GET must not lock out the guidance request.
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
         $jpeg = (new CameraFrameClient())->captureJpeg();
         if (!is_string($jpeg) || strlen($jpeg) < 4 || substr($jpeg, 0, 2) !== "\xFF\xD8") {
             $this->jsonResponse(['success' => false, 'code' => 'CAMERA_SOURCE_UNAVAILABLE', 'message' => 'Camera chưa gửi được hình ảnh hợp lệ.'], 503);
@@ -263,6 +272,11 @@ final class KioskController
         catch (Throwable $exception) { $this->jsonResponse(['success' => false, 'state' => 'OFFLINE', 'message' => 'Dịch vụ nhận diện hiện chưa sẵn sàng.'], 503); }
         if (($payload['success'] ?? false) === true && ($payload['state'] ?? '') === 'COMPLETED') {
             $result = $payload['result'] ?? [];
+            if (is_array($result) && ($result['recognized'] ?? false) === true) {
+                $employeeId = filter_var($result['ma_nv'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+                $result['ho_ten'] = is_int($employeeId) ? ($this->currentEmployeeName($employeeId) ?? '') : '';
+                $payload['result'] = $result;
+            }
             $presence = $_SESSION['kiosk_auto_presence'] ?? null;
             $processed = $_SESSION['kiosk_presence_processed_sessions'] ?? [];
             if (is_array($presence) && is_array($result) && !isset($processed[$sessionId])) {
@@ -350,6 +364,11 @@ final class KioskController
                 ], 200);
             }
             $result = $this->attendance->recordFromRecognitionSession($sessionId, $deviceId, $_SESSION, 'AUTO');
+            if (isset($result['employee_id'])) {
+                $result['employee_name'] = (int)$result['employee_id'] === (int)$verified['employee_id']
+                    ? $verified['employee_name']
+                    : '';
+            }
             if (($result['state'] ?? '') === 'SUCCESS') {
                 OperationalLogger::record('KIOSK', 'INFO', 'Chấm công đã được ghi nhận sau khi cơ sở dữ liệu xác nhận.');
                 $_SESSION['kiosk_auto_presence'] = [
@@ -420,12 +439,25 @@ final class KioskController
                 return [];
             }
 
-            return [
+            $name = $this->currentEmployeeName($employeeId);
+            return $name === null ? [] : [
                 'employee_id' => $employeeId,
-                'employee_name' => is_string($result['ho_ten'] ?? null) ? $result['ho_ten'] : '',
+                'employee_name' => $name,
             ];
         } catch (Throwable) {
             return [];
+        }
+    }
+
+    /** AI returns an ID; the current display name comes from the employee record. */
+    private function currentEmployeeName(int $employeeId): ?string
+    {
+        try {
+            $employee = $this->employees->findById($employeeId);
+            return $employee === null ? null : (string)$employee['HoTen'];
+        } catch (Throwable $exception) {
+            error_log('Kiosk could not look up the current employee name.');
+            return null;
         }
     }
 

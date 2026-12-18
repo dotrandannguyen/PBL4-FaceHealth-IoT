@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../Model/FaceEmbeddingModel.php';
+require_once __DIR__ . '/../Model/BO/FaceEmbeddingBO.php';
 
 function assertEnrollmentDuplicate(bool $condition, string $message): void
 {
@@ -291,6 +292,42 @@ assertEnrollmentDuplicate(
     ]),
     'The demo bypass must not ignore invalid gallery embeddings.'
 );
+// Exercise the local warning-only policy using the isolated SQLite fixture.
+putenv('APP_ENV=local');
+putenv('MARIADB_HOST=127.0.0.1');
+putenv('MARIADB_DATABASE=doan_chamcong_ai_finetuned_test');
+putenv('AI1_LOCAL_DUPLICATE_WARNING_ONLY=1');
+$warningChecker = new FaceDuplicateChecker(null, false, 'buffalo_l_finetuned', 'max_5x5_cosine');
+$warningDao = new FaceEmbeddingModel($demoPdo, $warningChecker);
+$warningModel = new FaceEmbeddingBO($warningDao);
+$_SERVER['REMOTE_ADDR'] = '::ffff:127.0.0.1';
+$warningContext = [];
+$warning = [];
+try {
+    $warningModel->replaceByEmployee(24, $personA, $warningDao->enrollmentRevision(24)['revision'], $warningContext);
+} catch (FaceDuplicateCheckException $exception) {
+    $warning = $exception->checkResult();
+}
+assertEnrollmentDuplicate(($warning['code'] ?? '') === 'LOCAL_DUPLICATE_WARNING', 'Above the trial threshold warns instead of hard blocking in local mode.');
+assertEnrollmentDuplicate((int)$demoPdo->query('SELECT COUNT(*) FROM FaceEmbedding WHERE MaNV = 24')->fetchColumn() === 0, 'Warning without approval writes nothing.');
+$wrongApproval = $warning;
+$wrongApproval['similarity'] -= 0.1;
+try {
+    $warningModel->replaceByEmployee(24, $personA, $warningDao->enrollmentRevision(24)['revision'], $warningContext, false, $wrongApproval);
+    throw new RuntimeException('A stale warning must not allow a save.');
+} catch (FaceDuplicateCheckException $exception) {}
+$ids = $warningModel->replaceByEmployee(24, $personA, $warningDao->enrollmentRevision(24)['revision'], $warningContext, false, $warning);
+assertEnrollmentDuplicate(count($ids) === 5 && !empty($warningContext['admin_duplicate_review_confirmed']), 'Explicit Admin confirmation saves exactly five samples.');
+$quiteDifferent = enrollmentDuplicateSamples(M_PI);
+$clearContext = [];
+$revision24 = $warningModel->enrollmentRevision(24)['revision'];
+$ids = $warningModel->replaceByEmployee(24, $quiteDifferent, $revision24, $clearContext);
+assertEnrollmentDuplicate(count($ids) === 5 && ($clearContext['duplicate_check']['status'] ?? null) === 'CLEAR'
+    && ($clearContext['duplicate_check']['candidate_id'] ?? null) === null, 'Below threshold saves normally without another employee in the response.');
+putenv('AI1_LOCAL_DUPLICATE_WARNING_ONLY');
+putenv('APP_ENV=development');
+$_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+
 $galleryFailureBlocked = false;
 $galleryRevision = enrollmentEmptyRevision($demoModel, 24);
 $galleryContext = [];

@@ -63,3 +63,11 @@ PBL4_LOCAL_CAMERA_ATTENDANCE=1
 Mở lại màn hình Chấm công qua `http://127.0.0.1:8081/?action=man-hinh-cham-cong`, rồi dùng nhân viên thử đã đăng ký khuôn mặt và được phân ca. Chế độ này chỉ hoạt động từ máy đang chạy web, với tài khoản MySQL của bản thử nghiệm. Khi thành công, kiểm tra giờ vào hoặc ra trong bảng Chấm công; việc hiện tên chưa chứng minh đã lưu giờ. Đặt lại `PBL4_LOCAL_CAMERA_ATTENDANCE=0` và tải lại trang để ngừng ghi tự động.
 
 Không đưa `.env`, ảnh, dữ liệu nhân viên hoặc bảng công lên Git. Cờ trên là lựa chọn thử ghi dữ liệu cục bộ, không chứng nhận độ chính xác AI trên camera thật và không bật chấm công từ máy khác qua mạng.
+
+### Giờ chấm ra
+
+Màn hình chấm công chỉ ghi giờ ra từ thời điểm ca kết thúc. Với ca qua đêm hoặc ca ghép, áp dụng mốc kết thúc của cả phiên. Bổ sung giờ ra và yêu cầu điều chỉnh cũng dùng giới hạn này. Các giờ vào/ra cũ được giữ nguyên; giờ ra cũ trước mốc kết thúc xuất hiện là dữ liệu bất thường, không có mục thống kê riêng.
+
+### Cảnh báo trùng khi đăng ký khuôn mặt
+
+Nếu muốn dùng cùng cách với bản chạy cục bộ, đặt `AI1_LOCAL_DUPLICATE_WARNING_ONLY=1` trong `.env` của máy (chỉ bản Fine-tuned với `APP_ENV=local` và MySQL cục bộ). Dưới 0,52979 chỉ hiện nút Lưu; từ ngưỡng đó trở lên quản trị viên phải xác nhận mới lưu được. Nếu thực sự là cùng một người, không dùng cùng khuôn mặt cho hai mã nhân viên vì có thể ghi công nhầm. Với một bản cài mới, lựa chọn này tắt mặc định.

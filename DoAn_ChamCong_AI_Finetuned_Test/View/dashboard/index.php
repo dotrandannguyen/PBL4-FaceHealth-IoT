@@ -25,7 +25,7 @@ $assigned = (int)$summary['assigned_today'];
 $kpis = [
     ['label' => 'Có ca hôm nay', 'value' => $assigned, 'tone' => 'neutral'],
     ['label' => 'Đúng giờ', 'value' => (int)$summary['on_time'], 'tone' => 'green'],
-    ['label' => 'Đi trễ / về sớm', 'value' => (int)$summary['late'] + (int)$summary['early'], 'tone' => 'amber'],
+    ['label' => 'Đi trễ', 'value' => (int)$summary['late'], 'tone' => 'amber'],
     ['label' => 'Chưa chấm công', 'value' => (int)$summary['missing_due'], 'tone' => 'red'],
 ];
 // Only rows a manager needs to look at: people with a shift or a punch today.

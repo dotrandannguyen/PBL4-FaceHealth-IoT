@@ -100,7 +100,7 @@ final class WorkSessionReportService
             $entry=!$window['allowed']?'Bất thường':($late>0?'Đi trễ ('.$late.' phút)':'Đúng giờ');
         }
         if($actualOut===null)$exit=$actualIn===null?'--':($asOf >= $end?'Thiếu chấm ra':'Đang làm việc');
-        else{$early=max(0,(int)floor(($end->getTimestamp()-$actualOut->getTimestamp())/60));$exit=$early>0?'Về sớm ('.$early.' phút)':'Đúng giờ';}
+        else $exit=$actualOut<$end?'Bất thường':'Đúng giờ';
         $adjusted=[];foreach($segments as $s){if(!empty($s['start'])&&empty($s['end'])&&($base['TrangThai']??'')==='OPEN')$s['end']=$asOf->format('Y-m-d H:i:s');$adjusted[]=$s;}
         $assignments=array_map(static function(array $a):array{
             if(!isset($a['LoaiCa'])&&isset($a['type']))$a['LoaiCa']=$a['type'];
@@ -112,7 +112,7 @@ final class WorkSessionReportService
             if($previousEnd!==null&&$it['start']>$previousEnd)$timeline[]=['name'=>'Nghỉ','type'=>'BREAK','start'=>$previousEnd,'end'=>$it['start']];
             $timeline[]=['name'=>(string)($it['TenCa']??''),'type'=>$it['type'],'start'=>$it['start'],'end'=>$it['end']];$previousEnd=$it['end'];
         }
-        $anomaly=in_array($entry,['Bất thường','Vắng ca'],true)||$exit==='Thiếu chấm ra';
+        $anomaly=in_array($entry,['Bất thường','Vắng ca'],true)||in_array($exit,['Thiếu chấm ra','Bất thường'],true);
         $overall=$calendarStatus??($entry==='Vắng ca'?'Vắng ca':($anomaly?'Bất thường':($actualIn===null?$entry:($actualOut===null?'Đang làm việc':'Hoàn thành'))));
         $maPhien=$base['MaPhien']??null;
         return [
@@ -133,15 +133,15 @@ final class WorkSessionReportService
             ''=>true,'not_checked'=>in_array($in,['Vắng ca','Chưa chấm vào'],true),
             'anomalous'=>!empty($r['IsAnomaly']),'on_time_in'=>$in==='Đúng giờ','late'=>str_starts_with($in,'Đi trễ'),
             'working'=>$r['GioVao']!==null&&$r['GioRa']===null&&!$r['IsAnomaly'],'on_time_out'=>$r['GioRa']!==null&&$out==='Đúng giờ',
-            'early'=>str_starts_with($out,'Về sớm'),'completed'=>$r['GioVao']!==null&&$r['GioRa']!==null,
+            'completed'=>$r['GioVao']!==null&&$r['GioRa']!==null,
             'missing_out'=>$out==='Thiếu chấm ra',default=>false,
         };
     }
 
     private function summary(array $rows):array
     {
-        $ids=[];$result=['assigned_people'=>0,'on_time'=>0,'late'=>0,'early'=>0,'missing_due'=>0,'regular_seconds'=>0,'overtime_seconds'=>0];
-        foreach($rows as $r){$ids[(int)$r['MaNV']]=true;if($r['TrangThaiVao']==='Đúng giờ')$result['on_time']++;if(str_starts_with((string)$r['TrangThaiVao'],'Đi trễ'))$result['late']++;if(str_starts_with((string)$r['TrangThaiRa'],'Về sớm'))$result['early']++;if($r['TrangThaiVao']==='Vắng ca'||str_starts_with((string)$r['TrangThaiRa'],'Thiếu'))$result['missing_due']++;$result['regular_seconds']+=(int)$r['RegularSeconds'];$result['overtime_seconds']+=(int)$r['OvertimeSeconds'];}
+        $ids=[];$result=['assigned_people'=>0,'on_time'=>0,'late'=>0,'missing_due'=>0,'regular_seconds'=>0,'overtime_seconds'=>0];
+        foreach($rows as $r){$ids[(int)$r['MaNV']]=true;if($r['TrangThaiVao']==='Đúng giờ')$result['on_time']++;if(str_starts_with((string)$r['TrangThaiVao'],'Đi trễ'))$result['late']++;if($r['TrangThaiVao']==='Vắng ca'||str_starts_with((string)$r['TrangThaiRa'],'Thiếu'))$result['missing_due']++;$result['regular_seconds']+=(int)$r['RegularSeconds'];$result['overtime_seconds']+=(int)$r['OvertimeSeconds'];}
         $result['assigned_people']=count($ids);return $result;
     }
 }

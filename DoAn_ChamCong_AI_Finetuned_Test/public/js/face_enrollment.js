@@ -160,7 +160,7 @@
 
         if (duplicateCheckStatus === 'CLEAR') {
             setGuideState('ready');
-            feedback.textContent = 'Không phát hiện khuôn mặt trùng. Có thể lưu 5 ảnh.';
+            feedback.textContent = '';
             completeButton.textContent = 'Lưu 5 mẫu';
             completeButton.title = feedback.textContent;
             return;
@@ -173,9 +173,12 @@
                 : 'nhân viên khác';
             const candidateName = check.candidate_name ? ' · ' + check.candidate_name : '';
             setGuideState('warning');
-            feedback.textContent = 'Khuôn mặt khá giống với ' + employeeCode + candidateName
-                + '. Hãy kiểm tra hồ sơ người đó trước khi tiếp tục.';
-            completeButton.textContent = 'Kiểm tra hồ sơ & tiếp tục';
+            const warnDuplicate = check.code === 'LOCAL_DUPLICATE_WARNING';
+            feedback.textContent = warnDuplicate
+                ? 'Có khả năng trùng với ' + employeeCode + candidateName + '. Hãy kiểm tra trước khi lưu.'
+                : 'Cần xác nhận thủ công trước khi lưu. Hồ sơ gần nhất để đối chiếu: ' + employeeCode + candidateName
+                    + '. Đây không phải kết luận trùng.';
+            completeButton.textContent = warnDuplicate ? 'Xác nhận và lưu' : 'Đối chiếu và xác nhận';
             completeButton.title = feedback.textContent;
             return;
         }
@@ -210,6 +213,7 @@
     };
 
     const showCompletedReview = (duplicateCheck, demoBypassEnabled = false) => {
+        setSetupLocked(true);
         captureButton.hidden = true;
         manualFallbackButton.hidden = true;
         terminalLink.hidden = true;
@@ -290,15 +294,15 @@
                 return;
             }
 
+            const expected = poses[captured]?.label || 'Hoàn tất 5 góc';
             if (payload.auto_captured) {
                 setGuideState('ready');
-                feedback.textContent = `Đã thu ${captured}/5 mẫu. Hướng dẫn bước tiếp theo đang hiển thị trên Kiosk.`;
+                feedback.textContent = `Đã thu ${captured}/5 mẫu. ${expected}.`;
                 return;
             }
 
             const stable = Number(payload.stable_frame_count || 0);
             const required = Number(payload.stable_frames_required || (activeMode === 'AUTO' ? 5 : 8));
-            const expected = poses[captured]?.label || 'Hoàn tất 5 góc';
             setGuideState(payload.ready ? 'ready' : 'adjust');
             if (activeMode === 'MANUAL') {
                 captureButton.hidden = !(payload.ready && stable >= required);
@@ -319,7 +323,7 @@
         stopPosePolling();
         activeMode = mode;
         running = true;
-        poseTimer = window.setInterval(() => { void inspectPose(); }, mode === 'AUTO' ? 900 : 150);
+        poseTimer = window.setInterval(() => { void inspectPose(); }, mode === 'AUTO' ? 500 : 150);
         void inspectPose();
     };
 
@@ -460,9 +464,12 @@
             const candidateCode = Number.isInteger(candidateId) && candidateId > 0
                 ? 'NV' + String(candidateId).padStart(3, '0')
                 : 'nhân viên khác';
-            const confirmMessage = 'Khuôn mặt này khá giống với '
-                + candidateCode + (check.candidate_name ? ' · ' + check.candidate_name : '')
-                + '. Hãy mở hồ sơ và kiểm tra trước. Chỉ tiếp tục nếu bạn chắc chắn đây là hai người khác nhau; nếu không chắc, hãy hủy. Bạn đã xác minh chưa?';
+            const candidateLabel = candidateCode + (check.candidate_name ? ' · ' + check.candidate_name : '');
+            const confirmMessage = check.code === 'LOCAL_DUPLICATE_WARNING'
+                ? 'Có khả năng trùng với ' + candidateLabel
+                    + '. Lưu mẫu trùng ở hai hồ sơ có thể làm ghi công nhầm. Bạn vẫn muốn lưu 5 mẫu vào hồ sơ này?'
+                : 'Hệ thống chưa thể tự kết luận trùng. Hồ sơ gần nhất để đối chiếu: ' + candidateLabel
+                    + '. Bạn đã đối chiếu và xác nhận đây là hai người khác nhau chưa?';
             if (!window.confirm(confirmMessage)) {
                 completeBusy = false;
                 return;

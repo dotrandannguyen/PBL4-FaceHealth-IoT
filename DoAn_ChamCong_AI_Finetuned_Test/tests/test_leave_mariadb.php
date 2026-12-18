@@ -82,7 +82,7 @@ requireTrue($row && $row['GioVao']==='2026-12-11 22:02:00' && $row['GioRa']==='2
 requireTrue($row['AnhVao']===null && $row['AnhRa']===null && (int)json_decode($row['BoSungRa'],true)['actor_id']===111,'manual audit, no fabricated evidence');
 requireTrue((int)single($db,'SELECT XuLyBoi FROM yeucaunhanvien WHERE MaYeuCau=?',[$correction])===111,'decision actor persisted');
 requireTrue(count($svc->state('employee',902,2026)['requests'])===0,'requests cannot leak to another employee');
-$attendance=new WorkSessionAttendanceService($db,$tz,15,45,false,5,static fn()=>new DateTimeImmutable('2026-12-15 08:02:00',$tz));
+$attendance=new WorkSessionAttendanceService($db,$tz,15,45,5,static fn()=>new DateTimeImmutable('2026-12-15 08:02:00',$tz));
 $kiosk=$attendance->process(901,1,null,'CHECK_IN');
 requireTrue(($kiosk['status']??null)==='error' && str_contains($kiosk['message'],'nghỉ phép'),'automatic check-in blocked on paid leave');
 echo "PASS: MariaDB employee/account creation and login, unique shift, annual quota, holiday policy, role/ownership, approved leave, shift scheduling, overnight correction, audit, kiosk lock.\n";

@@ -165,7 +165,7 @@ $h = static fn(mixed $value): string => htmlspecialchars((string)($value ?? ''),
                         <p class="eyebrow">ĐĂNG KÝ KHUÔN MẶT · NV<?= str_pad((string)$employeeId, 3, '0', STR_PAD_LEFT) ?></p>
                         <h2 id="face-enrollment-title">Thu 5 mẫu khuôn mặt</h2>
                         <p class="face-dialog-employee-name"><?= htmlspecialchars((string)($employee['HoTen'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></p>
-                        <p>Hình trực tiếp và hướng dẫn góc được hiển thị trên màn hình Kiosk. Admin theo dõi tiến độ, xem 5 ảnh và xác nhận lưu.</p>
+                        <p>Xem hình và làm theo hướng dẫn trên màn hình chấm công. Quản trị viên kiểm tra 5 ảnh trước khi lưu.</p>
                     </div>
                     <button class="icon-button" type="button" data-face-dialog-close aria-label="Đóng đăng ký">×</button>
                 </header>
@@ -208,7 +208,7 @@ $h = static fn(mixed $value): string => htmlspecialchars((string)($value ?? ''),
                     <div class="face-enrollment-actions">
                         <button class="button button--primary" type="button" data-face-begin>Bắt đầu thu mẫu</button>
                         <button class="button button--secondary" type="button" data-face-cancel hidden>Hủy phiên</button>
-                        <button class="button button--secondary" type="button" data-face-capture hidden>Chụp pose hiện tại</button>
+                        <button class="button button--secondary" type="button" data-face-capture hidden>Chụp góc hiện tại</button>
                         <button class="button button--secondary" type="button" data-face-manual-fallback hidden>Chụp tay từ đầu</button>
                         <a class="button button--secondary" data-face-terminal-link target="_blank" rel="noopener" hidden>Mở màn hình chấm công</a>
                         <button class="button button--primary" type="button" data-face-complete disabled hidden>Lưu 5 mẫu</button>

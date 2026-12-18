@@ -11,6 +11,14 @@
         down: { yaw: [-15, 15], pitch: [-20, -15] },
     };
 
+    const NEXT_POSE_PROMPTS = {
+        frontal: 'Nhìn thẳng vào camera.',
+        left: 'Quay sang trái một chút.',
+        right: 'Quay sang phải một chút.',
+        up: 'Ngẩng đầu lên một chút.',
+        down: 'Cúi đầu xuống một chút.',
+    };
+
     const finite = (value) => value !== null && value !== undefined && Number.isFinite(Number(value));
     const degrees = (amount) => `${Math.max(1, Math.round(Math.abs(amount)))}°`;
     const inRange = (value, range) => value >= range[0] && value <= range[1];
@@ -34,12 +42,25 @@
     }
 
     function instruction(payload, expectedPose) {
+        // This update advances expected_pose but can still contain measurements
+        // from the frame just captured for the previous pose.
+        if (String(payload?.observation_status || '').toUpperCase() === 'CAPTURED'
+                || String(payload?.feedback_code || '').toUpperCase() === 'CAPTURED') {
+            return NEXT_POSE_PROMPTS[expectedPose] || '';
+        }
         if (payload?.quality_ok === false) {
-            return payload.quality_instruction || payload.instruction || 'Ảnh chưa đạt yêu cầu, vui lòng điều chỉnh.';
+            // Show our Vietnamese quality messages, never raw detector text.
+            return window.AI1EnrollmentUI?.guidanceFor({
+                ...payload, reason: '', expected_pose: '', detected_pose: '',
+            }) || 'Ảnh chưa đạt yêu cầu. Giữ yên và nhìn rõ vào camera.';
         }
         if (payload?.pose_ok === true) return 'Đúng góc, giữ yên.';
         if (!payload || !finite(payload.yaw) || !finite(payload.pitch) || !TARGETS[expectedPose]) {
-            return payload?.instruction || 'Đang kiểm tra hướng khuôn mặt.';
+            const qualityPassed = /pose tracking quality checks passed/i.test(
+                String(payload?.instruction || payload?.reason || '')
+            );
+            if (qualityPassed) return NEXT_POSE_PROMPTS[expectedPose] || 'Giữ yên để camera lấy mẫu.';
+            return NEXT_POSE_PROMPTS[expectedPose] || 'Đang kiểm tra hướng khuôn mặt.';
         }
 
         const yaw = Number(payload.yaw);
@@ -81,5 +102,32 @@
         return 'Giữ hướng này.';
     }
 
-    window.AI1PoseGuidance = { instruction };
+    function kioskInstruction(payload, expectedPose, requestMs = 0) {
+        const target = NEXT_POSE_PROMPTS[expectedPose] || 'Nhìn vào camera.';
+        const age = payload?.observation_age_ms;
+        const code = String(payload?.feedback_code || '').trim().toUpperCase();
+        const status = String(payload?.observation_status || '').trim().toUpperCase();
+        if (code === 'NO_FRAME' || code === 'STALE_FRAME') {
+            return 'Đang chờ ảnh mới từ camera.';
+        }
+        const fresh = finite(age) && Number(age) >= 0
+            && Number(age) + Math.max(0, Number(requestMs) || 0) <= 800;
+        if (!fresh || code === 'CAPTURED' || status === 'CAPTURED') {
+            return target + ' Giữ yên đến khi chuyển góc.';
+        }
+
+        const qualityCode = String(payload?.quality_code || '').trim().toUpperCase();
+        if (qualityCode && !['PASS', 'OK'].includes(qualityCode)) {
+            return window.AI1EnrollmentUI?.guidanceFor({
+                ...payload, reason: '', expected_pose: '', detected_pose: '',
+            }) || target;
+        }
+        if (payload?.pose_ok === true || Number(payload?.stable_frame_count) > 0) {
+            return 'Đúng góc. Giữ yên đến khi sang góc tiếp theo.';
+        }
+        // Avoid counter-steering from a frame taken before the user moved.
+        return target + ' Giữ yên đến khi chuyển góc.';
+    }
+
+    window.AI1PoseGuidance = { instruction, kioskInstruction };
 })();

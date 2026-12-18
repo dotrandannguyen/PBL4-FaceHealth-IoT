@@ -51,10 +51,9 @@ final class AttendanceTimePolicy
             $exit = 'Đang làm việc';
         } else {
             $exitAt = new DateTimeImmutable($checkOut, $timezone);
-            $earlyLeaveMinutes = $endAt !== null && $exitAt < $endAt ? (int)floor(($endAt->getTimestamp() - $exitAt->getTimestamp()) / 60) : 0;
-            $exit = $outsideWindow ? 'Bất thường' : ($earlyLeaveMinutes > 0 ? 'Về sớm (' . $earlyLeaveMinutes . ' phút)' : 'Đúng giờ');
+            $exit = $outsideWindow || ($endAt !== null && $exitAt < $endAt) ? 'Bất thường' : 'Đúng giờ';
         }
-        $overall = $entry === 'Bất thường' ? 'Bất thường'
+        $overall = ($entry === 'Bất thường' || $exit === 'Bất thường') ? 'Bất thường'
             : ($exit === 'Đang làm việc' ? $entry . ' · Đang làm việc'
                 : ($entry === 'Đúng giờ' && $exit === 'Đúng giờ' ? 'Hoàn thành' : $entry . ' · ' . $exit));
         return ['entry' => $entry, 'exit' => $exit, 'overall' => $overall];

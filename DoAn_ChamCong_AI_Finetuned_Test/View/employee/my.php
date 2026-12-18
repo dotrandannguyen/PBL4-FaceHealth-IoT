@@ -98,7 +98,6 @@ $myEmployeeCode = 'NV' . str_pad((string)$myEmployeeId, 3, '0', STR_PAD_LEFT);
                         <div><dt>Giờ làm</dt><dd><?= $h(MonthlyAttendanceSummary::formatDuration($monthlySummary['worked_seconds'])) ?></dd></div>
                         <div><dt>Tăng ca</dt><dd><?= $h(MonthlyAttendanceSummary::formatDuration($monthlySummary['overtime_seconds'])) ?></dd></div>
                         <div><dt>Đi trễ</dt><dd><?= (int)$monthlySummary['late'] ?> lượt</dd></div>
-                        <div><dt>Về sớm</dt><dd><?= (int)$monthlySummary['early'] ?> lượt</dd></div>
                         <div><dt>Nghỉ chung</dt><dd><?= (int)$monthlySummary['holidays'] ?> ngày</dd></div>
                         <div><dt>Nghỉ phép</dt><dd><?= (int)$monthlySummary['leave_days'] ?> ngày</dd></div>
                         <div><dt>Vắng ca</dt><dd><?= (int)$monthlySummary['absent'] ?> ca</dd></div>

@@ -23,7 +23,6 @@ final class DashboardDAO
             'assigned_today' => 0,
             'on_time' => 0,
             'late' => 0,
-            'early' => 0,
             'missing_due' => 0,
         ];
         $timezone = new DateTimeZone('Asia/Ho_Chi_Minh');
@@ -58,7 +57,6 @@ final class DashboardDAO
                     $statusOut = $classified['exit'];
                     if ($statusIn === 'Đúng giờ') $summary['on_time']++;
                     elseif (str_starts_with($statusIn, 'Đi trễ')) $summary['late']++;
-                    if (str_starts_with($statusOut, 'Về sớm')) $summary['early']++;
                 }
             } elseif ($clockIn !== null) {
                 $statusIn = 'Bất thường';
@@ -151,7 +149,7 @@ final class DashboardDAO
         $weeklyQuery->execute(['from_in'=>$weekStart.' 00:00:00','to_in'=>$afterDay.' 00:00:00','from_out'=>$weekStart.' 00:00:00','to_out'=>$afterDay.' 00:00:00']);
         $byDate=[];foreach($weeklyQuery->fetchAll(PDO::FETCH_ASSOC) as $item)$byDate[(string)$item['Ngay']]=['check_in'=>(int)$item['SoNguoiVao'],'check_out'=>(int)$item['SoNguoiRa']];
         $weekly=[];$start=new DateTimeImmutable($weekStart,$timezone);for($i=0;$i<7;$i++){$day=$start->modify('+'.$i.' days');$key=$day->format('Y-m-d');$weekly[]=['date'=>$key,'label'=>['CN','T2','T3','T4','T5','T6','T7'][(int)$day->format('w')],'check_in'=>$byDate[$key]['check_in']??0,'check_out'=>$byDate[$key]['check_out']??0];}
-        $summary=['assigned_today'=>$report['summary']['assigned_people'],'on_time'=>$report['summary']['on_time'],'late'=>$report['summary']['late'],'early'=>$report['summary']['early'],'missing_due'=>$report['summary']['missing_due']];
+        $summary=['assigned_today'=>$report['summary']['assigned_people'],'on_time'=>$report['summary']['on_time'],'late'=>$report['summary']['late'],'missing_due'=>$report['summary']['missing_due']];
         return ['date'=>$date,'summary'=>$summary,'attendance'=>$rows,'weekly'=>$weekly];
     }
 

@@ -13,11 +13,10 @@ final class AttendanceService
     private DateTimeZone $timezone;
     private int $earlyCheckinMinutes;
     private int $latestCheckinMinutes;
-    private bool $allowEarlyCheckout;
     private int $minimumCheckoutMinutes;
     private ?Closure $clock;
 
-    public function __construct(?AttendanceBO $attendance = null, ?DateTimeZone $timezone = null, ?int $earlyCheckinMinutes = null, ?bool $allowEarlyCheckout = null, ?Closure $clock = null, ?int $minimumCheckoutMinutes = null)
+    public function __construct(?AttendanceBO $attendance = null, ?DateTimeZone $timezone = null, ?int $earlyCheckinMinutes = null, ?Closure $clock = null, ?int $minimumCheckoutMinutes = null)
     {
         $this->attendance = $attendance ?? new AttendanceBO();
         $this->timezone = $timezone ?? new DateTimeZone('Asia/Ho_Chi_Minh');
@@ -25,8 +24,6 @@ final class AttendanceService
         $this->earlyCheckinMinutes = max(0, min(180, $earlyCheckinMinutes ?? (is_numeric($configuredMinutes) ? (int)$configuredMinutes : 15)));
         $latestConfigured = getenv('ATTENDANCE_LATEST_CHECKIN_MINUTES_AFTER_START');
         $this->latestCheckinMinutes = max(1, min(720, is_numeric($latestConfigured) ? (int)$latestConfigured : 720));
-        $configuredEarlyCheckout = getenv('ATTENDANCE_ALLOW_EARLY_CHECKOUT');
-        $this->allowEarlyCheckout = $allowEarlyCheckout ?? ($configuredEarlyCheckout === false || $configuredEarlyCheckout === '1');
         $configuredMinimumCheckout = getenv('ATTENDANCE_MIN_CHECKOUT_AFTER_CHECKIN_MINUTES');
         $this->minimumCheckoutMinutes = max(0, min(720, $minimumCheckoutMinutes ?? (is_numeric($configuredMinimumCheckout) ? (int)$configuredMinimumCheckout : 5)));
         $this->clock = $clock;
@@ -43,7 +40,7 @@ final class AttendanceService
         if (WorkSessionDAO::schemaAvailable($pdo)) {
             return (new WorkSessionAttendanceService(
                 $pdo, $this->timezone, $this->earlyCheckinMinutes, $this->latestCheckinMinutes,
-                $this->allowEarlyCheckout, $this->minimumCheckoutMinutes, $this->clock
+                $this->minimumCheckoutMinutes, $this->clock
             ))->process($employeeId, $deviceId, $image, $intent);
         }
         $ownsTransaction = !$pdo->inTransaction();
@@ -64,10 +61,13 @@ final class AttendanceService
             $yesterday = $now->modify('-1 day')->format('Y-m-d');
             $overnight = $this->attendance->findOpenOvernightRecord($employeeId, $yesterday);
             if ($overnight !== null) {
-                if ($intent === 'CHECK_IN') return $this->finish($pdo, $ownsTransaction, ['action' => 'active', 'status' => 'success', 'message' => 'Phiên qua đêm vẫn đang mở. Chọn Kết thúc phiên khi rời nơi làm việc.']);
+                if ($intent === 'CHECK_IN') return $this->finish($pdo, $ownsTransaction, ['action' => 'active', 'status' => 'success', 'message' => 'Phiên qua đêm vẫn đang mở.']);
                 $overnightStart = $this->shiftBoundary($yesterday, (string)$overnight['GioBatDau'], false);
                 $end = $this->shiftBoundary($yesterday, (string)$overnight['GioKetThuc'], true);
                 if ($end <= $overnightStart) $end = $end->modify('+1 day');
+                if ($now < $end) {
+                    return $this->finish($pdo, $ownsTransaction, $this->error('Chỉ chấm ra từ lúc ca kết thúc.'));
+                }
                 $latestCheckout = $end->modify('+12 hours');
                 $overnightCheckin = new DateTimeImmutable((string)$overnight['GioVao'], $this->timezone);
                 $validWindow = AttendanceTimePolicy::checkinWindow(
@@ -132,7 +132,7 @@ final class AttendanceService
             }
 
             if ($record['GioVao'] !== null && $record['GioRa'] === null) {
-                if ($intent === 'CHECK_IN') return $this->finish($pdo, $ownsTransaction, ['action' => 'active', 'status' => 'success', 'message' => 'Phiên làm việc đang mở. Chọn Kết thúc phiên khi rời nơi làm việc.']);
+                if ($intent === 'CHECK_IN') return $this->finish($pdo, $ownsTransaction, ['action' => 'active', 'status' => 'success', 'message' => 'Phiên làm việc đang mở.']);
                 // Never turn an already-invalid check-in into a checkout. This
                 // protects legacy rows such as 00:08 for an 08:00 shift from
                 // being silently completed by the next face match.
@@ -149,7 +149,7 @@ final class AttendanceService
                 }
                 $tooSoon = $this->checkoutTooSoon($recordedCheckin, $now);
                 if ($tooSoon !== null) return $this->finish($pdo, $ownsTransaction, $tooSoon);
-                if (!$this->allowEarlyCheckout && $now < $end) {
+                if ($now < $end) {
                     return $this->finish($pdo, $ownsTransaction, $this->error('Chưa đến giờ check-out theo ca làm việc.'));
                 }
                 $this->attendance->updateCheckout((int)$record['MaCC'], $image, $now->format('Y-m-d H:i:s'));

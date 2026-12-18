@@ -37,9 +37,10 @@ class StatusFeatureExtractor:
     Trích xuất đặc trưng (EAR, MAR, Pitch, Yaw, Roll) từ ảnh trên RAM.
     Dùng MediaPipe Face Mesh làm lõi nhận diện điểm mốc.
     """
-    def __init__(self):
+    def __init__(self, *, require_single_face=False, static_image_mode=False):
+        self.require_single_face = require_single_face
         self.face_mesh = mp_face_mesh.FaceMesh(
-            static_image_mode=False, # Tối ưu cho chuỗi frame liên tiếp
+            static_image_mode=static_image_mode,
             max_num_faces=2,
             refine_landmarks=True,
             min_detection_confidence=0.5,
@@ -57,7 +58,7 @@ class StatusFeatureExtractor:
         frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
         results = self.face_mesh.process(frame_rgb)
 
-        if not results.multi_face_landmarks:
+        if not results.multi_face_landmarks or (self.require_single_face and len(results.multi_face_landmarks) != 1):
             return None
 
         # Nếu có nhiều mặt, chọn khuôn mặt có diện tích lớn nhất ở tiền cảnh

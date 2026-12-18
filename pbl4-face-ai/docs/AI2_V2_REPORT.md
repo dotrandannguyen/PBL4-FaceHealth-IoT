@@ -4,20 +4,20 @@
 
 AI2 v2 giữ nguyên ràng buộc đầu vào **3 ảnh từ AI1**, chạy **100% CPU local**, ưu tiên nhãn `Normal` khi thiếu bằng chứng rõ ràng và trả `Unknown` (*Chưa đánh giá*) khi ảnh lỗi/mờ/che khuất.
 
-Thay vì ép mô hình 3 ảnh học nhãn tự báo cáo cấp video 10 phút (gây nhiễu nhãn ~93% ở bản cũ), AI2 v2 giải quyết theo 3 cấu hình đã kiểm chứng trên CPU:
+AI2 v2 đánh giá ba cấu hình suy luận trên CPU. Báo cáo tách kết quả theo nhãn tự báo cáo cấp video, nhãn dấu hiệu tạo từ MediaPipe và các ca demo webcam.
 1. **`config_v2.json` (`blendshapes_rf` — nhẹ CPU):** Dùng MediaPipe `FaceLandmarker` (52 ARKit blendshapes) + Random Forest tổng hợp bất biến theo khoảng thời gian `dt`. Giảm tỷ lệ báo nhầm `Normal` (FPR) trên 35 người UTA-RLDD từ **45,00% xuống 9,64%**, độ trễ CPU qua `--stdio` là **173,32 ms** trung vị.
-2. **`config_v2_onnx.json` (`onnx_only` — zero-shot):** Dùng pretrained `MobileViT-v2` xuất sang ONNX (`drowsiness_mobilevitv2.onnx`, 69,78 MB) kết hợp MediaPipe `FaceLandmarker` và luật bỏ phiếu **`≥ 2/3` ảnh** để loại chớp mắt thường. Trên tập sự kiện biểu hiện rõ ràng (Cache B, đánh giá độc lập zero-shot), mô hình đạt **ROC-AUC = 0,970**, **Accuracy = 89,47%**, **Balanced Accuracy = 91,45%**, **Recall Fatigue = 94,74%** với độ trễ CPU **353,84 ms** trung vị.
+2. **`config_v2_onnx.json` (`onnx_only` — zero-shot):** Dùng pretrained `MobileViT-v2` xuất sang ONNX (`drowsiness_mobilevitv2.onnx`, 69,78 MB) kết hợp MediaPipe `FaceLandmarker` và luật bỏ phiếu **`≥ 2/3` ảnh** để hạn chế chớp mắt thường. Trên Cache B với nhãn dấu hiệu từ MediaPipe, mô hình đạt **ROC-AUC = 0,970**, **Accuracy = 89,47%**, **Balanced Accuracy = 91,45%**, **Recall Fatigue = 94,74%** với độ trễ CPU **353,84 ms** trung vị. Ngưỡng được chọn trên chính Cache B, nên đây là kết quả thăm dò.
 3. **`config_v2_ft.json` (`onnx_only` — fine-tuned + khử lóa ngược sáng, khuyên dùng):** Fine-tune `mobilevitv2_200` trên GPU RTX 2050 với 1.635 ảnh tách biệt theo người (gồm `droopy`, `eye_closed`, `yawn`, `open`) + augmentation ngược sáng `RandomBacklightHaze` và cổng khử lóa `_deglare_crop_if_backlit`. Trên 5 người holdout chưa từng thấy, mô hình đạt **ROC-AUC = 0,960**, **Balanced Accuracy = 87,65%**, **Recall Fatigue = 94,92%** (`droopy = 95,12%`, `eye_closed = 94,44%`) tại ngưỡng **`0,65`** (`FPR = 19,61%`), và **ROC-AUC = 0,954** trên 240 bộ ba holdout.
 
 ---
 
-## 2. Tại sao mô hình 3 ảnh cũ của Codex thất bại (51,07% / FPR 45%)
+## 2. Giới hạn của mô hình ba ảnh trước đó (51,07% / FPR 45%)
 
 Kiểm tra trực tiếp trên 1.564/1.680 bộ ba hợp lệ của `triplet-retrain/features.csv` (35 người UTA-RLDD):
-- **Nhiễu nhãn cấp video (~93%):** UTA-RLDD gán 1 nhãn cho cả video 10 phút, nhưng mỗi bộ ba chỉ dài ~0,5s (lại chỉ lấy mẫu trong 80s đầu). Trong 781 mẫu `Fatigue` hợp lệ, chỉ **6,91%** có 2 mắt `EAR < 0,19` ở ≥2/3 ảnh và chỉ **0,13%** (1/781 mẫu) có ngáp `MAR ≥ 0,65`.
+- **Chênh lệch giữa nhãn video và bộ ba:** Một nhãn UTA-RLDD áp dụng cho cả video, còn bộ ba kéo dài khoảng 0,5 giây. Trong 781 mẫu `Fatigue` hợp lệ, **6,91%** có 2 mắt `EAR < 0,19` ở ≥2/3 ảnh và **0,13%** (1/781 mẫu) đạt ngưỡng `MAR ≥ 0,65`. Các tỷ lệ mô tả dấu hiệu theo ngưỡng hình học. Muốn ước lượng lỗi nhãn cấp bộ ba cần tham chiếu độc lập.
 - **Biến thiên giữa cá nhân lớn hơn tín hiệu mệt mỏi:** Độ lệch chuẩn EAR `Normal` giữa 35 người là **0,0316**, lớn hơn mức giảm EAR trung bình khi chuyển sang `Fatigue` trong cùng người (**−0,0256**).
-- **Lỗi hàm chọn ngưỡng & đa cộng tuyến:** 75 đặc trưng trên 3 điểm dễ overfit (Train 80,90% → Holdout 47,92%), đồng thời hàm `rank()` phạt thiếu Recall (`−0,35`) nặng hơn báo nhầm (`−0,30`) khiến FPR lên tới **45,00%**.
-- **Khoảng cách `dt` thực tế của AI1 không cố định 0,25s:** Trong `DoAn_ChamCong_AI/ai_service.py`, AI1 chạy SCRFD + ArcFace `buffalo_l` ngay trong vòng lặp chụp 3 ảnh nên `dt` thực tế dao động theo CPU/camera.
+- **Khả năng tổng quát thấp:** Accuracy giảm từ 80,90% trên tập fit xuống 47,92% trên nhóm giữ riêng. Nested CV ghi nhận FPR 45,00%. Hàm `rank()` đặt trọng số khác nhau cho phần hụt Recall và phần FPR vượt mục tiêu. Kết quả hiện có chưa định lượng riêng tác động của trọng số đó.
+- **Khoảng cách lấy ảnh:** AI1 dùng mốc chờ khoảng 0,25 giây. Thời gian xử lý và chờ khung mới có thể làm khoảng cách thực tế dài hơn. Xem [hợp đồng ba ảnh](AI2_THREE_SNAPSHOTS.md).
 
 ---
 
@@ -37,11 +37,11 @@ Tất cả thí nghiệm đều chia tách tuyệt đối theo `subject_id` (35 
 | **AI2 v2 `onnx_only` (zero-shot, `th=0,50`)** | Holdout 5 người (240 bộ ba) | **69,17%** | **77,57%** | **69,17%** | **57,50%** | 18,33% | **0,814** |
 | **AI2 v2 `onnx_only` (zero-shot, `th=0,86`)** | Holdout 5 người (240 bộ ba) | 67,92% | 76,17% | 67,92% | 54,17% | 17,50% | **0,814** |
 
-> **Nhận xét trung thực:** Trên nhãn video 10 phút vốn nhiễu ~93%, không mô hình nào có thể đạt 90–95%. Tuy nhiên `MobileViT-v2` (zero-shot, chưa từng train trên UTA-RLDD) đạt **ROC-AUC = 0,814** và **77,57% Accuracy trên mẫu hợp lệ** — chứng tỏ mô hình này bắt được các đoạn thật sự có biểu hiện mệt trong video `10.*` mà vẫn giữ được phần lớn video `0.*` ở nhãn `Normal`.
+`MobileViT-v2` zero-shot đạt **ROC-AUC 0,814** và **Accuracy 77,57% trên các mẫu có kết quả** khi đối chiếu nhãn cấp video. Khi tính cả mẫu bị từ chối, Accuracy là **69,17%**. Kết quả đo khả năng phân biệt hai nhóm video, chưa xác nhận trạng thái của từng bộ ba.
 
 ### 3.2. Trên tập sự kiện biểu hiện rõ ràng (Cache B — 95 bộ ba từ 35 người)
 
-Để tránh đánh giá vòng tròn (circular evaluation), Cache B dùng tín hiệu hình học MediaPipe (`blink_min ≥ 0,65` hoặc `jaw_open ≥ 0,55` & `squint_mean ≥ 0,30` ở ≥2/3 ảnh cho `Fatigue_cue`; chớp mắt đơn 1/3 ảnh, nói chuyện, mở mắt cho `Normal`) và chỉ chấm điểm **độc lập** bằng `MobileViT-v2` ONNX (zero-shot).
+Cache B dùng dấu hiệu từ MediaPipe để tạo nhãn thay thế, với `blink_min ≥ 0,65` hoặc `jaw_open ≥ 0,55` kết hợp `squint_mean ≥ 0,30` ở ≥2/3 ảnh cho `Fatigue_cue`. Nhóm `Normal` gồm mở mắt, chớp mắt đơn và nói chuyện. MobileViT-v2 tính điểm zero-shot. Ngưỡng 0,86 được khảo sát trên cùng các mẫu nên chỉ số tại ngưỡng mang tính thăm dò, và nhãn MediaPipe chỉ đại diện cho dấu hiệu khuôn mặt.
 
 - **Quy mô:** 95 bộ ba hợp lệ từ 35 người (`76 Normal`, `19 Fatigue`).
 - **ROC-AUC (zero-shot ONNX, luật `≥ 2/3` ảnh):** **0,9695 (~0,970)**.
@@ -92,12 +92,14 @@ cd pbl4-face-ai
 & ..\.pbl4-run\ai2-temporal\venv\Scripts\python.exe -B -m src.ai2_v2_ft_eval
 ```
 
-### Nên chọn cấu hình nào khi ghép vào AI1?
+### Chọn cấu hình demo và điều kiện ghép với AI1
 - **Khuyên dùng `config_v2_ft.json` (`onnx_only`, ngưỡng mặc định `0,65`; có thể đặt `0,75` nếu muốn giảm FPR):** Bắt được cả mắt lim dim (`droopy = 95,12%`), mắt nhắm (`94,44%`), ngáp kết hợp cue gate và tự động khử lóa khi ngược sáng.
 - **Dự phòng `config_v2_onnx.json` (`onnx_only` zero-shot, ngưỡng `0,86`):** Khi chạy cùng AI1 (vốn đã tốn ~0,8–1,5s cho ArcFace và chờ 3–5s đo nhịp tim/SpO2), dùng pretrained gốc khi chưa cần bắt sâu trạng thái lim dim.
 - **Dùng `config_v2.json` (`blendshapes_rf`):** Nếu cần tuân thủ tuyệt đối "MediaPipe + Random Forest" và ưu tiên tốc độ (~173 ms), nhưng lưu ý Recall các dấu hiệu mệt còn thấp do dữ liệu train dùng nhãn video 10 phút.
 
-### Lưu ý hợp đồng tích hợp vào `DoAn_ChamCong_AI/ai_service.py`
+Các cấu hình trên dùng để thử nghiệm độc lập. Trước khi ghép AI2 với AI1, cần giữ cố định ngưỡng từ validation, đánh giá trên người và bộ ba RGB mới có tham chiếu độc lập, rồi đo độ trễ và tỷ lệ báo nhầm trên ESP32-CAM.
+
+### Hợp đồng dự kiến với `DoAn_ChamCong_AI_Finetuned_Test/ai_service.py`
 1. **Truyền đúng 3 ảnh theo thứ tự thời gian `captured[0], captured[1], captured[2]`** — **tuyệt đối không** truyền bộ `start, best, end` (vì `best` có thể trùng `0` hoặc `2`).
 2. **Chạy AI2 ở tiến trình/worker phụ ngoài luồng chấm công chính:** AI2 chỉ ghi nhận trạng thái tham khảo, **không** chặn hay thay đổi quyết định chấm công của AI1.
 3. **Với ESP32-CAM:** Nếu camera cho độ nét thấp hơn webcam, truyền `--min-sharpness 12` để tránh trả `Unknown` hàng loạt.
@@ -123,6 +125,8 @@ cd pbl4-face-ai
 - **Kiểm tra ONNX Parity:** Sai lệch tối đa giữa PyTorch và `drowsiness_mobilevitv2_ft.onnx` là **`4,59e-06`**.
 
 ### 7.2 Kết quả đối chứng A/B (Base vs Fine-tuned)
+
+Nhãn crop được tạo bằng MediaPipe và chọn lọc theo nhãn video UTA-RLDD. Tách theo người giảm nguy cơ trùng người giữa các tập. Các dòng đổi ngưỡng trên test crop mô tả độ nhạy của kết quả theo ngưỡng. Cần một tập riêng nữa để xác nhận ngưỡng triển khai và khả năng nhận diện mệt mỏi thực tế.
 
 | Tập đánh giá | Cấu hình | ROC-AUC | Accuracy (all) | Balanced Acc | Recall Fatigue | FPR |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
@@ -159,6 +163,8 @@ Phiên kiểm thử trực tiếp với `config_v2_ft.json` (`@0.65`, có cổng
 - **`1` ca lỗi mặt (`Unknown` — `FACE_NOT_USABLE`, `66,26 ms`):** từ chối an toàn khi mặt rời khung / bị che.
 - **`5` ca bình thường (`Normal`, `0,0417–0,5431`):** bao gồm cả **`1` ca có chớp mắt đơn** (`eye_closed_frames = 1`, điểm `[0.2008, 0.6145, 0.1723]` → `score = 0,2008`) vẫn giữ đúng nhãn `Normal`.
 - **`5` ca mệt mỏi (`Fatigue`, `0,6692–0,9734`):** bắt đúng cả trạng thái mắt lim dim (`eye_closed_frames = 0`) lẫn **`1` ca ngáp** (`yawn_frames = 1`, `[0.9734, 0.981, 0.8701]` → `score = 0,9734`); thời gian xử lý webcam khoảng `1.102–1.282 ms` cho cả khử lóa + 3 khung hình + dựng ảnh preview.
+
+Các lượt webcam này là ca demo biểu hiện và kiểm tra phản hồi của pipeline. Số lượt theo nhãn phản ánh đầu ra model. Chưa có nhãn tham chiếu độc lập để tính Accuracy từ phiên demo.
 
 ---
 

@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [ValidateSet('finetuned','original')][string]$ModelProfile='finetuned',
     [ValidateSet('webcam','esp32')][string]$CameraSource='webcam',

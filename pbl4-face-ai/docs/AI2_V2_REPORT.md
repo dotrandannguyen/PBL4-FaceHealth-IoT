@@ -2,12 +2,13 @@
 
 ## 1. Tóm tắt điều hành
 
-AI2 v2 giữ nguyên ràng buộc đầu vào **3 ảnh từ AI1**, chạy **100% CPU local**, ưu tiên nhãn `Normal` khi thiếu bằng chứng rõ ràng và trả `Unknown` (*Chưa đánh giá*) khi ảnh lỗi/mờ/che khuất.
+AI2 v2 nhận đúng **3 ảnh từ AI1**, suy luận bằng **CPU local** và trả `Unknown` (*Chưa đánh giá*) khi ảnh lỗi, mờ hoặc che khuất.
 
-AI2 v2 đánh giá ba cấu hình suy luận trên CPU. Báo cáo tách kết quả theo nhãn tự báo cáo cấp video, nhãn dấu hiệu tạo từ MediaPipe và các ca demo webcam.
-1. **`config_v2.json` (`blendshapes_rf` — nhẹ CPU):** Dùng MediaPipe `FaceLandmarker` (52 ARKit blendshapes) + Random Forest tổng hợp bất biến theo khoảng thời gian `dt`. Giảm tỷ lệ báo nhầm `Normal` (FPR) trên 35 người UTA-RLDD từ **45,00% xuống 9,64%**, độ trễ CPU qua `--stdio` là **173,32 ms** trung vị.
-2. **`config_v2_onnx.json` (`onnx_only` — zero-shot):** Dùng pretrained `MobileViT-v2` xuất sang ONNX (`drowsiness_mobilevitv2.onnx`, 69,78 MB) kết hợp MediaPipe `FaceLandmarker` và luật bỏ phiếu **`≥ 2/3` ảnh** để hạn chế chớp mắt thường. Trên Cache B với nhãn dấu hiệu từ MediaPipe, mô hình đạt **ROC-AUC = 0,970**, **Accuracy = 89,47%**, **Balanced Accuracy = 91,45%**, **Recall Fatigue = 94,74%** với độ trễ CPU **353,84 ms** trung vị. Ngưỡng được chọn trên chính Cache B, nên đây là kết quả thăm dò.
-3. **`config_v2_ft.json` (`onnx_only` — fine-tuned + khử lóa ngược sáng, khuyên dùng):** Fine-tune `mobilevitv2_200` trên GPU RTX 2050 với 1.635 ảnh tách biệt theo người (gồm `droopy`, `eye_closed`, `yawn`, `open`) + augmentation ngược sáng `RandomBacklightHaze` và cổng khử lóa `_deglare_crop_if_backlit`. Trên 5 người holdout chưa từng thấy, mô hình đạt **ROC-AUC = 0,960**, **Balanced Accuracy = 87,65%**, **Recall Fatigue = 94,92%** (`droopy = 95,12%`, `eye_closed = 94,44%`) tại ngưỡng **`0,65`** (`FPR = 19,61%`), và **ROC-AUC = 0,954** trên 240 bộ ba holdout.
+- **MobileViT-v2 Zero-shot** đạt **89,47% Accuracy** và **91,45% Balanced Accuracy** trên 95 bộ ba có nhãn dấu hiệu từ MediaPipe (Cache B). Ngưỡng được khảo sát trên cùng tập, nên các chỉ số này mang tính thăm dò.
+- **MobileViT-v2 Fine-tuned** tại ngưỡng 0,75 đạt **83,64% Accuracy trên các mẫu có kết quả**, **74,58% Accuracy trên toàn bộ lượt** và **10,83% Chưa đánh giá** trên 240 bộ ba UTA-RLDD của 5 người. Tập này dùng nhãn tự báo cáo ở cấp video.
+- **MediaPipe + Random Forest** đạt FPR **9,64%** và Recall Fatigue **25,12%** trong 5-fold CV theo người trên 35 người UTA-RLDD. Độ trễ trung vị qua `--stdio` là **173,32 ms** trên CPU.
+
+Bản Fine-tuned được giữ để demo độc lập. [Báo cáo kiểm tra chất lượng ba ảnh](AI2_V2_QUALITY_AUDIT.md) đối chiếu bộ lọc theo luồng AI1 và trình bày các lỗi theo nhóm dấu hiệu.
 
 ---
 

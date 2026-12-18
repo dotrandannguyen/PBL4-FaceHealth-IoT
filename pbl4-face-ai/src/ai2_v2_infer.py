@@ -20,6 +20,16 @@ DEFAULT_CONFIG_PATH = V2_RUN_DIR / "config_v2.json"
 MAX_REQUEST = 9_000_000
 
 
+def extractor_options(bundle, min_sharpness=None):
+    use_onnx = bundle["policy"] in ("onnx_only", "hybrid_frame_logreg")
+    default_sharpness = 12.0 if bundle.get("camera_source") == "esp32" else 20.0
+    return dict(use_onnx=use_onnx, onnx_path=bundle.get("onnx_path", DEFAULT_ONNX_PATH),
+                min_sharpness=float(min_sharpness if min_sharpness is not None
+                                    else bundle.get("min_sharpness", default_sharpness)),
+                intra_threads=bundle.get("intra_threads", 2 if use_onnx else None),
+                quality_profile=bundle.get("quality_profile", "legacy"))
+
+
 def load_v2_bundle(config_path: Path | str = DEFAULT_CONFIG_PATH) -> dict:
     config_file = Path(config_path)
     cfg = json.loads(config_file.read_text(encoding="utf-8"))
@@ -62,7 +72,13 @@ def score_observations(bundle: dict, observations: list[dict]) -> tuple[list[flo
         frame_scores = [float(obs["p_onnx"]) for obs in observations]
         sorted_scores = sorted(frame_scores)
         # Second-highest score directly controls >= 2/3 voting threshold.
-        triplet_score = float(sorted_scores[1])
+        aggregation = bundle.get("aggregation", "median")
+        if aggregation == "median":
+            triplet_score = sorted_scores[1]
+        elif aggregation == "median_lower":
+            triplet_score = .75 * sorted_scores[1] + .25 * sorted_scores[0]
+        else:
+            raise ValueError(f"Unsupported aggregation: {aggregation}")
         return frame_scores, triplet_score
 
     if policy == "hybrid_frame_logreg":
@@ -188,12 +204,7 @@ def main():
         parser.error("--start-seconds must be nonnegative and finite")
 
     bundle = load_v2_bundle(args.model)
-    sharpness = float(args.min_sharpness if args.min_sharpness is not None else bundle.get("min_sharpness", 20.0))
-    use_onnx = bundle["policy"] in ("onnx_only", "hybrid_frame_logreg")
-    intra_threads = bundle.get("intra_threads", 2 if use_onnx else None)
-    onnx_path = bundle.get("onnx_path", DEFAULT_ONNX_PATH)
-    with AI2V2Extractor(use_onnx=use_onnx, onnx_path=onnx_path, min_sharpness=sharpness,
-                        intra_threads=intra_threads) as extractor:
+    with AI2V2Extractor(**extractor_options(bundle, args.min_sharpness)) as extractor:
         if args.stdio:
             serve(bundle, extractor)
         else:

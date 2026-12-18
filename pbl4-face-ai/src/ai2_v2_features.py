@@ -18,6 +18,16 @@ V2_RUN_DIR = Path(__file__).resolve().parents[2] / ".pbl4-run" / "ai2-v2"
 DEFAULT_TASK_PATH = V2_RUN_DIR / "face_landmarker.task"
 DEFAULT_ONNX_PATH = V2_RUN_DIR / "drowsiness_mobilevitv2.onnx"
 DEFAULT_META_PATH = V2_RUN_DIR / "onnx_meta.json"
+QUALITY_PROFILES = ("legacy", "ai1_camera", "ai1_accepted")
+
+
+def select_face(areas, quality_profile):
+    if len(areas) == 1:
+        return 0
+    if len(areas) < 2 or quality_profile == "legacy":
+        return None
+    first, second = sorted(range(len(areas)), key=areas.__getitem__, reverse=True)[:2]
+    return first if areas[first] > 0 and areas[first] >= 2 * areas[second] else None
 
 BLENDSHAPE_NAMES = (
     "_neutral", "browDownLeft", "browDownRight", "browInnerUp", "browOuterUpLeft",
@@ -146,7 +156,11 @@ class AI2V2Extractor:
         use_onnx: bool = True,
         min_sharpness: float = 20.0,
         intra_threads: int | None = None,
+        quality_profile: str = "legacy",
     ):
+        if quality_profile not in QUALITY_PROFILES:
+            raise ValueError(f"Unsupported quality profile: {quality_profile}")
+        self.quality_profile = quality_profile
         self.min_sharpness = float(min_sharpness)
         self.use_onnx = bool(use_onnx)
         meta = json.loads(Path(meta_path).read_text(encoding="utf-8"))
@@ -206,6 +220,7 @@ class AI2V2Extractor:
         """Validate one BGR frame and extract 52 blendshapes, pose, EAR, and optional ONNX score."""
         if frame is None or not isinstance(frame, np.ndarray) or frame.ndim != 3 or frame.shape[2] != 3 or not frame.size:
             return None, "INVALID_FRAME"
+        original = frame
         h, w = frame.shape[:2]
         if w > 640:
             frame = cv2.resize(frame, (640, max(1, round(h * 640 / w))), interpolation=cv2.INTER_AREA)
@@ -213,32 +228,48 @@ class AI2V2Extractor:
 
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         res = self.landmarker.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb))
-        if not res.face_landmarks or len(res.face_landmarks) != 1 or not res.face_blendshapes:
+        if not res.face_landmarks or not res.face_blendshapes:
             return None, "FACE_NOT_USABLE"
-
-        pts = np.array([(lm.x * w, lm.y * h) for lm in res.face_landmarks[0]], dtype=np.float64)
-        if pts.shape[0] < 468 or not np.isfinite(pts).all():
+        candidates = [np.array([(lm.x * w, lm.y * h) for lm in face], dtype=np.float64)
+                      for face in res.face_landmarks]
+        if any(len(points) < 468 or not np.isfinite(points).all() for points in candidates):
             return None, "LANDMARK_QUALITY"
+        index = select_face([float(np.prod(np.ptp(points, axis=0))) for points in candidates], self.quality_profile)
+        if index is None:
+            return None, "FACE_NOT_USABLE"
+        pts = candidates[index]
 
         x1, y1 = np.maximum(0, np.floor(pts.min(axis=0))).astype(int)
         x2, y2 = np.minimum([w, h], np.ceil(pts.max(axis=0))).astype(int)
-        if x2 - x1 < 48 or y2 - y1 < 48:
+        if x2 <= x1 or y2 <= y1:
+            return None, "LANDMARK_QUALITY"
+        legacy = self.quality_profile == "legacy"
+        if legacy and (x2 - x1 < 48 or y2 - y1 < 48):
             return None, "FACE_TOO_SMALL"
 
         gray = cv2.cvtColor(cv2.resize(frame[y1:y2, x1:x2], (128, 160)), cv2.COLOR_BGR2GRAY)
         brightness = float(gray.mean())
-        if not 25.0 <= brightness <= 240.0:
+        if legacy and not 25.0 <= brightness <= 240.0:
             return None, "LIGHTING"
         sharpness = float(cv2.Laplacian(gray, cv2.CV_64F).var())
-        if not math.isfinite(sharpness) or sharpness < self.min_sharpness:
+        native_sharpness = sharpness
+        if not legacy:
+            oh, ow = original.shape[:2]
+            ox1, oy1 = np.maximum(0, np.rint(pts.min(axis=0) * [ow / w, oh / h])).astype(int)
+            ox2, oy2 = np.minimum([ow, oh], np.rint(pts.max(axis=0) * [ow / w, oh / h])).astype(int)
+            area = original[oy1:oy2, ox1:ox2]
+            native_gray = cv2.cvtColor(cv2.resize(area, (128, 160)), cv2.COLOR_BGR2GRAY) if area.size else None
+            native_sharpness = float(cv2.Laplacian(native_gray, cv2.CV_64F).var()) if native_gray is not None else 0.
+        if self.quality_profile != "ai1_accepted" and (not math.isfinite(native_sharpness)
+                                                      or native_sharpness < self.min_sharpness):
             return None, "BLUR"
 
         if not res.facial_transformation_matrixes:
             return None, "LANDMARK_QUALITY"
-        pitch, yaw, roll = _pose_from_matrix(res.facial_transformation_matrixes[0])
+        pitch, yaw, roll = _pose_from_matrix(res.facial_transformation_matrixes[index])
         if not all(math.isfinite(v) for v in (pitch, yaw, roll)):
             return None, "LANDMARK_QUALITY"
-        if abs(yaw) > 45.0 or abs(pitch) > 55.0:
+        if legacy and (abs(yaw) > 45.0 or abs(pitch) > 55.0):
             return None, "EXTREME_POSE"
 
         ear_l, _ = eye_measure(pts[LEFT_EYE_INDICES])
@@ -248,7 +279,7 @@ class AI2V2Extractor:
             return None, "LANDMARK_QUALITY"
 
         bs_vec = [0.0] * len(BLENDSHAPE_NAMES)
-        for cat in res.face_blendshapes[0]:
+        for cat in res.face_blendshapes[index]:
             idx = _BLENDSHAPE_INDEX.get(cat.category_name)
             if idx is not None:
                 bs_vec[idx] = float(cat.score)
@@ -280,6 +311,7 @@ class AI2V2Extractor:
             "yaw": yaw,
             "roll": roll,
             "sharpness": sharpness,
+            "native_sharpness": native_sharpness,
             "brightness": brightness,
             "backlit_restored": backlit_restored,
             "bbox": [int(x1), int(y1), int(x2), int(y2)],

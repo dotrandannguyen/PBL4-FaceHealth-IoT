@@ -1,14 +1,18 @@
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 
 from src.ai2_v2_features import (
+    AI2V2Extractor,
     BLENDSHAPE_NAMES,
     TRIPLET_FEATURE_NAMES,
     _deglare_crop_if_backlit,
+    select_face,
     summarize_triplet_v2,
 )
-from src.ai2_v2_infer import decide_triplet_v2, predict_triplet_v2
+from src.ai2_v2_infer import decide_triplet_v2, extractor_options, predict_triplet_v2
 
 
 def make_obs(*, p_onnx=0.05, blink=0.05, squint=0.10, jaw=0.02, ear=0.28, pitch=0.0):
@@ -38,6 +42,41 @@ def make_obs(*, p_onnx=0.05, blink=0.05, squint=0.10, jaw=0.02, ear=0.28, pitch=
 
 
 class AI2V2Tests(unittest.TestCase):
+    def test_ai1_profile_handles_foreground_and_camera_sharpness(self):
+        self.assertEqual(select_face([100, 210], "ai1_camera"), 1)
+        self.assertIsNone(select_face([100, 199], "ai1_camera"))
+        self.assertIsNone(select_face([100, 210], "legacy"))
+        cfg = dict(policy="onnx_only", camera_source="esp32", quality_profile="ai1_camera")
+        self.assertEqual(extractor_options(cfg)["min_sharpness"], 12)
+        self.assertEqual(extractor_options(cfg, 20)["min_sharpness"], 20)
+
+    def test_ai1_profile_uses_pose_and_closed_eyes_as_features(self):
+        extractor = AI2V2Extractor.__new__(AI2V2Extractor)
+        extractor.use_onnx = False
+        extractor.crop_scale = 1.30
+        extractor.min_sharpness = 12
+        landmarks = [SimpleNamespace(x=x, y=y) for x, y in np.random.default_rng(42).uniform(.2, .8, (478, 2))]
+        scores = [SimpleNamespace(category_name=key, score=.9) for key in ("eyeBlinkLeft", "eyeBlinkRight", "jawOpen")]
+        result = SimpleNamespace(face_landmarks=[landmarks], face_blendshapes=[scores],
+                                 facial_transformation_matrixes=[np.eye(4)])
+        extractor.landmarker = SimpleNamespace(detect=lambda _: result)
+        frame = np.random.default_rng(7).integers(12, 35, (120, 140, 3), dtype=np.uint8)
+        with patch("src.ai2_v2_features._pose_from_matrix", return_value=(60., 47., 0.)):
+            extractor.quality_profile = "ai1_accepted"
+            obs, reason = extractor.observe(frame)
+            self.assertIsNone(reason)
+            self.assertEqual((obs["pitch"], obs["yaw"], obs["blink_min"], obs["jaw_open"]), (60., 47., .9, .9))
+            extractor.quality_profile = "ai1_camera"
+            clean = np.random.default_rng(8).integers(20, 220, frame.shape, dtype=np.uint8)
+            self.assertIsNone(extractor.observe(clean)[1])
+            self.assertEqual(extractor.observe(np.zeros_like(frame))[1], "BLUR")
+
+    def test_lower_median_aggregation_does_not_add_an_unknown_band(self):
+        bundle = dict(policy="onnx_only", threshold=.75, aggregation="median_lower")
+        observations = [make_obs(p_onnx=score) for score in (.9, .8, .3)]
+        self.assertEqual(decide_triplet_v2(bundle, observations)["label"], "Normal")
+        self.assertEqual(decide_triplet_v2(dict(bundle, aggregation="median"), observations)["label"], "Fatigue")
+
     def test_single_blink_is_normal_and_persistent_cue_is_fatigue(self):
         bundle = {"policy": "onnx_only", "threshold": 0.50, "normal_below": 0.50, "min_flagged_frames": 2}
         normal_open = [make_obs(p_onnx=0.02, blink=0.04) for _ in range(3)]

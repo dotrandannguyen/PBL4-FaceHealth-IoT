@@ -13,8 +13,8 @@ import time
 
 import cv2
 
-from .ai2_v2_features import AI2V2Extractor, DEFAULT_ONNX_PATH, V2_RUN_DIR
-from .ai2_v2_infer import load_v2_bundle, predict_triplet_v2
+from .ai2_v2_features import AI2V2Extractor, V2_RUN_DIR
+from .ai2_v2_infer import extractor_options, load_v2_bundle, predict_triplet_v2
 
 DEFAULT_ONNX_CONFIG = V2_RUN_DIR / "config_v2_onnx.json"
 
@@ -132,12 +132,11 @@ def _open_webcam(camera_id: int) -> cv2.VideoCapture:
 class CameraState:
     def __init__(self, model_path: Path, camera_id: int, interval: float, min_sharpness: float | None):
         self.bundle = load_v2_bundle(model_path)
-        self.sharpness = float(min_sharpness if min_sharpness is not None else self.bundle.get("min_sharpness", 20.0))
-        use_onnx = self.bundle["policy"] in ("onnx_only", "hybrid_frame_logreg")
-        intra_threads = self.bundle.get("intra_threads", 2 if use_onnx else None)
-        onnx_path = self.bundle.get("onnx_path", DEFAULT_ONNX_PATH)
-        self.extractor = AI2V2Extractor(use_onnx=use_onnx, onnx_path=onnx_path, min_sharpness=self.sharpness,
-                                        intra_threads=intra_threads)
+        options = extractor_options(self.bundle, min_sharpness)
+        if options["quality_profile"] == "ai1_accepted":
+            raise ValueError("The webcam demo requires a camera quality profile")
+        self.sharpness = options["min_sharpness"]
+        self.extractor = AI2V2Extractor(**options)
         self.cap = _open_webcam(camera_id)
         self.interval = float(interval)
         self.lock = threading.Lock()

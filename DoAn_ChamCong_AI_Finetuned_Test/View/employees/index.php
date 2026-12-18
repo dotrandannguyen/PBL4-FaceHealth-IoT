@@ -15,16 +15,17 @@ require __DIR__ . '/../layouts/header.php';
         <?php endif; ?>
         <div class="workspace-toolbar">
             <h1 class="visually-hidden" id="employee-list-title">Danh sách nhân viên</h1>
-            <p class="employee-result-count" aria-live="polite"><strong id="visible-count"><?= count($listedEmployees) ?></strong> nhân viên</p>
-            <label class="search-field">
-                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                    <circle cx="10.8" cy="10.8" r="6.3" stroke="currentColor" stroke-width="1.7"/>
-                    <path d="m15.5 15.5 4 4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
-                </svg>
-                <span class="visually-hidden">Tìm theo mã nhân viên hoặc họ tên</span>
-                <input id="employee-search" type="search" placeholder="Tìm mã nhân viên hoặc họ tên" autocomplete="off">
-            </label>
-            <a class="button button--primary" href="/?action=create">Thêm nhân viên</a>
+            <div class="employee-search-actions">
+                <label class="search-field">
+                    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <circle cx="10.8" cy="10.8" r="6.3" stroke="currentColor" stroke-width="1.7"/>
+                        <path d="m15.5 15.5 4 4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+                    </svg>
+                    <span class="visually-hidden">Tìm theo mã nhân viên hoặc họ tên</span>
+                    <input id="employee-search" type="search" placeholder="Tìm mã nhân viên hoặc họ tên" autocomplete="off">
+                </label>
+                <a class="button button--primary" href="/?action=create">Thêm nhân viên</a>
+            </div>
         </div>
         <div class="employee-list-controls" aria-label="Lọc danh sách nhân viên">
             <label for="employee-status-filter">Trạng thái</label>
@@ -43,7 +44,7 @@ require __DIR__ . '/../layouts/header.php';
                     <caption class="visually-hidden">Danh sách nhân viên và trạng thái đăng ký khuôn mặt</caption>
                     <thead>
                     <tr>
-                        <th scope="col">Nhân viên</th>
+                        <th scope="col">Nhân viên <span aria-live="polite">(<span id="visible-count"><?= count($employees) ?></span>)</span></th>
                         <th scope="col">Khuôn mặt</th>
                         <th scope="col"><span class="visually-hidden">Thao tác</span></th>
                     </tr>

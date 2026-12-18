@@ -6,7 +6,7 @@
 .leave-tabs a:hover{background:var(--page);color:var(--text)}
 .leave-tabs a[aria-current=page]{color:var(--accent-hover);background:var(--accent-light);box-shadow:inset 0 0 0 1px #edc8af}
 .leave-year{display:flex;gap:5px;align-items:center;flex:0 0 auto}
-.leave-page .leave-year input[type=number]{width:74px;min-height:36px}
+.leave-page .leave-year select{width:74px;min-height:36px}
 .leave-page .leave-year .button{min-height:36px}
 .leave-panel{min-width:0;padding:14px 16px}
 .leave-page .leave-panel h2{font-size:1.05rem;line-height:1.35;margin:0 0 12px}

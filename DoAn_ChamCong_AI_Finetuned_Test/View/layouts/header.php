@@ -13,27 +13,11 @@ $employeeTabs = [
 ];
 $activeSection = (string)($_GET['section'] ?? '');
 $displayName = (string)($_SESSION['display_name'] ?? '');
-$role = (string)($_SESSION['role'] ?? '');
-$adminTopbarTitle = !$isAdminShell ? null : match ($activeAction) {
-    'monthly_attendance' => (string)$pageTitle,
-    'attendance' => (string)($pageTitle ?? 'Chấm công'),
-    'shifts' => (($_GET['tab'] ?? 'assignments') === 'shifts' ? 'Ca làm việc' : 'Phân ca'),
-    'monitoring' => 'Sức khỏe',
-    default => null,
-};
-$adminTopbarTitle ??= match ($activeAction) {
-    'index' => 'Nhân viên',
-    'create' => 'Thêm nhân viên',
-    'edit' => 'Sửa nhân viên',
-    'devices' => 'Thiết bị',
-    'leave' => $isAdminShell ? 'Nghỉ & yêu cầu' : 'Yêu cầu của tôi',
-    default => null,
-};
-$adminInitials = (static function (string $name): string {
+$accountInitials = (static function (string $name): string {
     $parts = preg_split('/\s+/u', trim($name)) ?: [];
     $last = (string)end($parts);
     return $last === '' ? 'A' : mb_strtoupper(mb_substr($last, 0, 1, 'UTF-8'), 'UTF-8');
-})($displayName !== '' ? $displayName : 'Admin');
+})($displayName !== '' ? $displayName : ($isAdminShell ? 'Admin' : 'NV'));
 $weekdayNames = ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ năm', 'Thứ sáu', 'Thứ bảy'];
 $todayLabel = $weekdayNames[(int)date('w')] . ', ' . date('d/m/Y');
 $csrfToken = (string)($_SESSION['employee_csrf_token'] ?? '');
@@ -94,12 +78,26 @@ $assetVersion = static fn(string $path): int => is_file(__DIR__ . '/../../' . $p
             </a>
             <?php endforeach; endif; ?>
             <a class="sidebar-link<?= $activeAction === 'leave' ? ' is-active' : '' ?>" href="/?action=leave&amp;tab=requests" <?= $activeAction === 'leave' ? 'aria-current="page"' : '' ?>>
-                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 3v4m8-4v4M4 9h16m-11 5 2 2 4-4"/></svg><span><?= $isAdminShell ? 'Nghỉ &amp; yêu cầu' : 'Yêu cầu của tôi' ?></span>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 3v4m8-4v4M4 9h16m-11 5 2 2 4-4"/></svg><span><?= $isAdminShell ? 'Nghỉ &amp; yêu cầu' : 'Nghỉ' ?></span>
             </a>
         </nav>
         <div class="sidebar-bottom">
             <?php if ($isAdminShell): ?>
-            <div class="sidebar-account-meta"><span class="sidebar-avatar" aria-hidden="true"><?= htmlspecialchars($adminInitials, ENT_QUOTES, 'UTF-8') ?></span><span class="sidebar-account-text"><?php if ($displayName !== '' && $displayName !== 'Quản trị viên'): ?><strong><?= htmlspecialchars($displayName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></strong><?php endif; ?><span class="sidebar-account-label">Quản trị viên</span></span></div>
+            <a class="sidebar-link sidebar-kiosk-link" href="/?action=man-hinh-cham-cong&amp;device_id=1" target="_blank" rel="noopener" title="Mở màn hình chấm công" aria-label="Mở màn hình chấm công trong tab mới với thiết bị TB001">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 10.5 21 7v10l-6-3.5M3 7.5h12v9H3z"/><path d="M6 4.5h6"/></svg>
+                <span>Mở màn hình chấm công</span>
+            </a>
+            <div class="sidebar-account-meta"><span class="sidebar-avatar" aria-hidden="true"><?= htmlspecialchars($accountInitials, ENT_QUOTES, 'UTF-8') ?></span><span class="sidebar-account-text"><?php if ($displayName !== '' && $displayName !== 'Quản trị viên'): ?><strong><?= htmlspecialchars($displayName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></strong><?php endif; ?><span class="sidebar-account-label">Quản trị viên</span></span></div>
+            <?php else: ?>
+            <div class="sidebar-account-meta employee-sidebar-account">
+                <span class="sidebar-avatar" aria-hidden="true"><?= htmlspecialchars($accountInitials, ENT_QUOTES, 'UTF-8') ?></span>
+                <span class="sidebar-account-text">
+                    <strong><?= htmlspecialchars($displayName !== '' ? $displayName : 'Nhân viên', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></strong>
+                    <?php if (is_int($employeeHeaderId)): ?>
+                    <span class="sidebar-account-label"><?= 'NV' . str_pad((string)$employeeHeaderId, 3, '0', STR_PAD_LEFT) ?></span>
+                    <?php endif; ?>
+                </span>
+            </div>
             <?php endif; ?>
             <form class="logout-form" method="post" action="/?action=logout">
                 <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
@@ -112,25 +110,11 @@ $assetVersion = static fn(string $path): int => is_file(__DIR__ . '/../../' . $p
     </aside>
     <button class="sidebar-overlay" id="sidebar-overlay" type="button" aria-label="Đóng menu" tabindex="-1"></button>
     <div class="admin-content">
-        <header class="app-topbar">
+        <div class="admin-mobile-nav">
             <button class="mobile-menu-button" id="mobile-menu-button" type="button" aria-label="Mở menu" aria-expanded="false">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
             </button>
-            <?php if ($adminTopbarTitle !== null): ?><div class="topbar-heading-block"><span class="topbar-page-title"><?= htmlspecialchars($adminTopbarTitle, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></span></div><?php endif; ?>
-            <div class="app-topbar-actions">
-                <?php if ($isEmployeeShell): ?>
-                    <div class="public-account employee-topbar-account">
-                        <?php if (is_int($employeeHeaderId)): ?><strong><?= 'NV' . str_pad((string)$employeeHeaderId, 3, '0', STR_PAD_LEFT) ?></strong><?php endif; ?>
-                        <span><?= htmlspecialchars($displayName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></span>
-                    </div>
-                <?php else: ?>
-                <a class="kiosk-launch-link" href="/?action=man-hinh-cham-cong&amp;device_id=1" target="_blank" rel="noopener" aria-label="Mở màn hình chấm công trong tab mới với thiết bị TB001">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 10.5 21 7v10l-6-3.5M3 7.5h12v9H3z"/><path d="M6 4.5h6"/></svg>
-                    <span>Mở màn hình chấm công</span>
-                </a>
-                <?php endif; ?>
-            </div>
-        </header>
+        </div>
         <div class="admin-page-content" id="main-content">
 <?php else: ?>
 <header class="public-topbar">

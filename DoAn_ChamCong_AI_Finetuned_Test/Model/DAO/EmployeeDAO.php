@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../Database/Database.php';
 require_once __DIR__ . '/../AccountModel.php';
+require_once __DIR__ . '/LeaveManagementDAO.php';
 
 final class EmployeeDAO
 {
@@ -241,7 +242,16 @@ final class EmployeeDAO
                 return self::DELETE_FACE_REGISTERED;
             }
 
+            $leave = new LeaveManagementDAO($pdo);
+            $leaveAvailable = $leave->available();
+            if ($leaveAvailable && $leave->hasRecordedQuota($employeeId)) {
+                $this->finishDeleteTransaction($pdo, $ownsTransaction, $savepoint);
+                return self::DELETE_HAS_RELATED_DATA;
+            }
             foreach ($this->referenceColumns($pdo, 'NhanVien', 'MaNV', true) as [$table, $column]) {
+                if ($leaveAvailable && strcasecmp($table, 'phepnam') === 0 && strcasecmp($column, 'MaNV') === 0) {
+                    continue; // Only the registration marker may remain; remove after all guards.
+                }
                 if (strcasecmp($table, 'TaiKhoan') === 0 || in_array(strtolower($table), ['faceembedding', 'faceembedding_finetuned'], true)) {
                     continue;
                 }
@@ -268,6 +278,8 @@ final class EmployeeDAO
 
             $deleteAccounts = $pdo->prepare('DELETE FROM TaiKhoan WHERE MaNV = :employee_id');
             $deleteAccounts->execute(['employee_id' => $employeeId]);
+
+            if ($leaveAvailable) $leave->deleteEmployeeStart($employeeId);
 
             $deleteEmployee = $pdo->prepare(
                 'DELETE FROM NhanVien WHERE MaNV = :employee_id AND ' . $activeEmployee
@@ -415,11 +427,7 @@ final class EmployeeDAO
         $roleId = $this->employeeRoleId($pdo);
         $pdo->beginTransaction();
         try {
-            $statement = $pdo->prepare(
-                'INSERT INTO NhanVien (HoTen, MaVaiTro) VALUES (:name, :role_id)'
-            );
-            $statement->execute(['name' => $name, 'role_id' => $roleId]);
-            $employeeId = (int)$pdo->lastInsertId();
+            $employeeId = $this->insertEmployeeRecord($name, $roleId);
             $pdo->commit();
 
             return $employeeId;
@@ -444,7 +452,12 @@ final class EmployeeDAO
             'INSERT INTO NhanVien (HoTen, MaVaiTro) VALUES (:name, :role_id)'
         );
         $statement->execute(['name' => $name, 'role_id' => $roleId]);
-        return (int)$this->connection()->lastInsertId();
+        $id = (int)$this->connection()->lastInsertId();
+        $leave = new LeaveManagementDAO($this->connection());
+        if ($leave->available()) {
+            $leave->recordEmployeeStart($id, new DateTimeImmutable('now', new DateTimeZone('Asia/Ho_Chi_Minh')));
+        }
+        return $id;
     }
 
     /** Lock and update an active profile; transaction ownership belongs to EmployeeBO. */
@@ -477,9 +490,7 @@ final class EmployeeDAO
             $pdo->beginTransaction();
         }
         try {
-            $employee = $pdo->prepare('INSERT INTO NhanVien (HoTen, MaVaiTro) VALUES (:name, :role_id)');
-            $employee->execute(['name' => $name, 'role_id' => $roleId]);
-            $employeeId = (int)$pdo->lastInsertId();
+            $employeeId = $this->insertEmployeeRecord($name, $roleId);
             $accounts->createForEmployee($employeeId, $username, $passwordHash);
             if ($ownsTransaction) {
                 $pdo->commit();

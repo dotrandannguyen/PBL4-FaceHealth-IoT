@@ -2,6 +2,22 @@
 declare(strict_types=1);
 
 final class AnnualLeavePolicy {
+    public const STANDARD_BASE_DAYS = 12;
+
+    public static function calculateForCutoff(string $hiredOn, string $asOf): array {
+        $hire = self::parseDate($hiredOn);
+        $cutoff = self::parseDate($asOf);
+        $first = max($hire, $cutoff->setDate((int)$cutoff->format('Y'), 1, 1));
+        if ($first->format('j') !== '1') {
+            $first = $first->modify('first day of next month');
+        }
+        $months = 0;
+        for ($month = $first; $month->modify('last day of this month') <= $cutoff; $month = $month->modify('+1 month')) {
+            ++$months;
+        }
+        return self::calculate($hiredOn, self::STANDARD_BASE_DAYS, $months, $asOf);
+    }
+
     private static function parseDate(string $value): DateTimeImmutable {
         $date=DateTimeImmutable::createFromFormat('!Y-m-d',$value,new DateTimeZone('Asia/Ho_Chi_Minh'));
         if (!$date || $date->format('Y-m-d')!==$value || (int)$date->format('Y')<1900 || (int)$date->format('Y')>2099) {

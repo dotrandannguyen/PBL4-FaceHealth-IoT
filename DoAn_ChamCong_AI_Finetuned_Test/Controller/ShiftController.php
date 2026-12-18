@@ -270,72 +270,6 @@ final class ShiftController
         exit;
     }
 
-    /** Sao chép lịch của một tuần sang tuần liền sau, giữ nguyên nguồn. */
-    public function copyWeek(): void
-    {
-        AuthController::requireAdmin();
-        $this->requireCsrf();
-
-        $sourceWeek = trim((string)($_POST['TuanNguon'] ?? ''));
-        $targetWeek = trim((string)($_POST['TuanDich'] ?? ''));
-        if (!$this->isValidDate($sourceWeek) || !$this->isValidDate($targetWeek)) {
-            $_SESSION['shift_error'] = 'Vui lòng chọn ngày bắt đầu tuần hợp lệ.';
-            $this->redirectToShifts();
-        }
-        if ((int)(new DateTimeImmutable($sourceWeek))->format('N') !== 1
-            || (int)(new DateTimeImmutable($targetWeek))->format('N') !== 1) {
-            $_SESSION['shift_error'] = 'Tuần nguồn và tuần đích phải bắt đầu vào thứ Hai.';
-            $this->redirectToShifts();
-        }
-        if ((new DateTimeImmutable($sourceWeek))->modify('+7 days')->format('Y-m-d') !== $targetWeek) {
-            $_SESSION['shift_error'] = 'Tuần đích phải là tuần liền sau tuần nguồn.';
-            $this->redirectToShifts();
-        }
-
-        try {
-            if (($_POST['copy_mode'] ?? '') !== 'confirm') {
-                $sourceRows = $this->shifts->findAssignmentsInRange($sourceWeek, (new DateTimeImmutable($sourceWeek))->modify('+6 days')->format('Y-m-d'));
-                $targetRows = $this->shifts->findAssignmentsInRange($targetWeek, (new DateTimeImmutable($targetWeek))->modify('+6 days')->format('Y-m-d'));
-                $occupied = [];
-                foreach ($targetRows as $row) {
-                    $occupied[(int)$row['MaNV']][(string)$row['NgayLamViec']] = true;
-                }
-                $targetEnd = (new DateTimeImmutable($targetWeek))->modify('+6 days')->format('Y-m-d');
-                $exceptions = LeaveManagementService::applicationExclusions($targetWeek, $targetEnd);
-                $skippedRows = [];
-                foreach ($sourceRows as $row) {
-                    $date = (new DateTimeImmutable((string)$row['NgayLamViec']))->modify('+7 days')->format('Y-m-d');
-                    $employee = (int)$row['MaNV'];
-                    $reason = isset($occupied[$employee][$date]) ? 'Ngày đích đã có ca'
-                        : LeaveSchedulePolicy::blockingReason($exceptions, $employee, $date, (string)$row['LoaiCa']);
-                    if ($reason !== null) {
-                        $skippedRows[] = ['date' => $date, 'employee' => $row['HoTen'], 'shift' => $row['TenCa'], 'reason' => $reason];
-                    }
-                }
-                $_SESSION['shift_copy_preview'] = ['source' => $sourceWeek, 'target' => $targetWeek, 'rows' => count($sourceRows), 'skipped' => $skippedRows, 'token' => bin2hex(random_bytes(16))];
-                header('Location: /?action=shifts&tab=assignments&copy=1&date=' . rawurlencode($targetWeek) . '#shift-copy', true, 303);
-                exit;
-            }
-            $preview = $_SESSION['shift_copy_preview'] ?? [];
-            unset($_SESSION['shift_copy_preview']);
-            $token = $_POST['copy_preview_token'] ?? null;
-            if (($preview['source'] ?? null) !== $sourceWeek || ($preview['target'] ?? null) !== $targetWeek
-                || !is_string($token) || !hash_equals((string)($preview['token'] ?? ''), $token)) {
-                throw new InvalidArgumentException('Hãy xem trước lịch trước khi xác nhận sao chép.');
-            }
-            $result = $this->shifts->copyWeek($sourceWeek, $targetWeek, true);
-            $_SESSION['shift_success'] = $result['processed'] === 0
-                ? 'Tuần nguồn chưa có lịch phân ca.'
-                : $this->assignmentResultMessage($result);
-        } catch (InvalidArgumentException $exception) {
-            $_SESSION['shift_error'] = $exception->getMessage();
-        } catch (Throwable $exception) {
-            error_log('Weekly shift copy failed: ' . $exception->getMessage());
-            $_SESSION['shift_error'] = 'Không thể sao chép lịch tuần. Toàn bộ thao tác đã được hoàn tác.';
-        }
-        $this->redirectToShifts();
-    }
-
     /** Hủy phân ca qua POST/CSRF; không xóa phân công đã có chấm công trong ngày. */
     public function unassign(): void
     {
@@ -635,9 +569,6 @@ final class ShiftController
         }
         $csrfToken = CsrfToken::token();
         $weekStart = (new DateTimeImmutable($selectedDate))->modify('monday this week');
-        $currentWeekStart = $weekStart->modify('-7 days')->format('Y-m-d');
-        $nextWeekStart = $weekStart->format('Y-m-d');
-        $copyPreview = isset($_GET['copy']) ? ($_SESSION['shift_copy_preview'] ?? null) : null;
         $bulkEndDate = (new DateTimeImmutable($selectedDate))->modify('+6 days')->format('Y-m-d');
         $defaultWeekdays = [1, 2, 3, 4, 5];
         $activeTab = trim((string)($_GET['tab'] ?? $_POST['return_tab'] ?? 'assignments'));

@@ -92,16 +92,4 @@ try {
 $rollbackCount = (int)$pdo->query("SELECT COUNT(*) FROM PhanCaNhanVien WHERE NgayLamViec BETWEEN '2030-05-13' AND '2030-05-14'")->fetchColumn();
 $assert($rollbackCount === 0, 'bulk assignment rolls back earlier inserts');
 
-// Verify copy-week rollback after a prior target-day insert is staged.
-$pdo->exec("INSERT INTO PhanCaNhanVien (MaNV,MaCa,NgayLamViec) VALUES ({$id},1,'2030-06-03'),({$id},1,'2030-06-04')");
-$pdo->prepare('INSERT INTO ChamCong (MaNV,GioVao) VALUES (?,?)')->execute([$id, '2030-06-11 08:00:00']);
-try {
-    $shifts->copyWeek('2030-06-03', '2030-06-10');
-    throw new RuntimeException('Copy-week should have rolled back on attended target day.');
-} catch (InvalidArgumentException $exception) {
-    $assert(str_contains($exception->getMessage(), 'chấm công'), 'copy week rejects attended target day');
-}
-$copyRollback = (int)$pdo->query("SELECT COUNT(*) FROM PhanCaNhanVien WHERE NgayLamViec BETWEEN '2030-06-10' AND '2030-06-16'")->fetchColumn();
-$assert($copyRollback === 0, 'copy-week rolls back earlier inserts');
-
 echo "PASS: {$checks} XAMPP temporary-table CRUD/shift assertions; persistent tables untouched.\n";

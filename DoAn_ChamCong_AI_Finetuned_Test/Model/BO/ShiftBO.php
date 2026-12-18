@@ -46,21 +46,6 @@ final class ShiftBO extends DataBO
         return $this->dao->bulkAssign($employeeIds, $shiftId, $start->format('Y-m-d'), $end->format('Y-m-d'), $weekdays);
     }
 
-    public function copyWeek(string $sourceWeek, string $targetWeek, bool $keepOccupiedDays = false): array
-    {
-        $source = $this->requireDate($sourceWeek, 'source week');
-        $target = $this->requireDate($targetWeek, 'target week');
-        if ((int)$source->format('N') !== 1 || (int)$target->format('N') !== 1) {
-            throw new InvalidArgumentException('Tuần nguồn và tuần đích phải bắt đầu vào thứ Hai.');
-        }
-        if ($source->modify('+7 days')->format('Y-m-d') !== $target->format('Y-m-d')) {
-            throw new InvalidArgumentException('Tuần đích phải là tuần liền sau tuần nguồn.');
-        }
-        return $keepOccupiedDays
-            ? $this->dao->copyWeek($source->format('Y-m-d'), $target->format('Y-m-d'), true)
-            : $this->dao->copyWeek($source->format('Y-m-d'), $target->format('Y-m-d'));
-    }
-
     public function updateAssignmentShift(int $assignmentId, int $shiftId): void
     {
         $this->requirePositiveId($assignmentId, 'assignment');

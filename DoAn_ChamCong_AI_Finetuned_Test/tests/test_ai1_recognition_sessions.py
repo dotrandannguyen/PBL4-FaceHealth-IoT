@@ -203,6 +203,56 @@ class RecognitionSessionTests(unittest.TestCase):
         self.assertEqual(record["result"]["retry_reason"], "INCONSISTENT_FACES")
         self.assertNotIn("ma_nv", record["result"])
 
+    def test_crowd_recognition_session_selects_only_an_unambiguous_subject(self):
+        frame = frame_with_noise(27, 100)
+        ok, encoded = cv2.imencode(".jpg", frame)
+        self.assertTrue(ok)
+
+        def face(identity, bbox):
+            return {"embedding": vector(identity), "bbox": bbox}
+
+        subject = face(0, [35, 32, 125, 128])
+        background = face(1, [2, 5, 26, 29])
+        same_size = face(1, [65, 42, 150, 125])
+        off_center = face(1, [0, 10, 59, 145])
+        small_center = face(0, [70, 60, 95, 85])
+        replacement = face(1, subject["bbox"])
+        scenarios = (
+            ("background ignored", [[subject], [background, subject], [subject, background]], None),
+            ("comparable faces", [[subject, same_size]], "MULTIPLE_FACES"),
+            ("dominant face off-center", [[small_center, off_center]], "MULTIPLE_FACES"),
+            ("subject changes", [[subject, background], [replacement, background],
+                                 [subject, background]], "INCONSISTENT_FACES"),
+        )
+        for name, detections, retry_reason in scenarios:
+            with self.subTest(name=name):
+                runtime = self.runtime([0])
+                results = iter(detections)
+                runtime.engine.detect_embeddings = lambda _frame: next(results)
+                sequences = iter(range(1, 4))
+                runtime.fetch_camera_snapshot = lambda: (
+                    encoded.tobytes(), frame, next(sequences), time.monotonic(),
+                )
+                client = ai_service.app.test_client()
+                with patch.object(ai_service, "runtime", runtime):
+                    started = client.post("/api/ai/recognition-sessions")
+                    self.assertEqual(started.status_code, 202)
+                    session_id = started.get_json()["session_id"]
+                    self.wait_for_terminal(runtime, session_id)
+                    state = client.get(f"/api/ai/recognition-sessions/{session_id}").get_json()
+                result = state["result"]
+                if retry_reason is None:
+                    self.assertEqual(state["state"], "COMPLETED")
+                    self.assertTrue(result["recognized"])
+                    self.assertEqual(result["ma_nv"], 7)
+                    self.assertEqual(state["captured_frames"], 3)
+                    self.assertFalse(runtime.health()["attendance_ready"])
+                else:
+                    self.assertEqual(state["state"], "ABORTED")
+                    self.assertFalse(result["recognized"])
+                    self.assertEqual(result["retry_reason"], retry_reason)
+                    self.assertNotIn("ma_nv", result)
+
     def test_double_start_is_rejected_while_worker_is_running(self):
         release = __import__("threading").Event()
         runtime = self.runtime([0, 0, 0], release)

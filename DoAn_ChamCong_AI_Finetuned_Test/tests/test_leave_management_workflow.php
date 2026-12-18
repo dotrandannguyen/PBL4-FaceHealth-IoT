@@ -35,10 +35,14 @@ CREATE TABLE yeucaunhanvien(MaYeuCau INTEGER PRIMARY KEY,MaNV INT,Loai TEXT,Tran
 INSERT INTO PhanCaNhanVien VALUES(46,22,1,'2026-12-03'),(47,22,1,'2026-12-01');
 SQL);
 $svc=new LeaveManagementService($db,$now);
-$quota=['action'=>'quota_calculate','employee'=>22,'year'=>2026,'hired_on'=>'2016-01-01','as_of'=>'2026-12-03','base_days'=>14,'eligible_months'=>11];
-$svc->act('admin',0,9,$quota);
+$dao = new LeaveManagementDAO($db);
+$dao->recordEmployeeStart(22, new DateTimeImmutable('2016-01-01', $tz));
+$nextYear = $svc->state('employee',22,2027);
+check($svc->balance($nextYear,22,2027)['quota_twelfths']===0,'no allowance allocated for a future year');
+refuse(fn()=>$svc->act('admin',0,9,['action'=>'quota_calculate','year'=>2026]));
 $check=$svc->state('employee',22,2026);
-check($svc->balance($check,22,2026)['quota_twelfths']===176,'quota');
+check($svc->balance($check,22,2026)['quota_twelfths']===144,'active employee receives the full annual allowance');
+check($svc->balance($svc->state('employee',23,2026),23,2026)['quota_twelfths']===144,'existing employee without a start record also receives 12 days');
 $p=['action'=>'request_send','type'=>'correction','shift_id'=>44,'time_in'=>'08:01','time_out'=>'17:01','reason'=>'Camera offline'];
 $svc->act('employee',22,5,$p);
 refuse(fn()=>$svc->act('employee',23,6,$p));
@@ -81,7 +85,7 @@ $db->exec("INSERT INTO CaLamViec VALUES(3,'Holiday shift','08:00:00','17:00:00',
 $db->exec("INSERT INTO PhanCaNhanVien VALUES(50,23,1,'2026-11-30'),(51,23,3,'2026-12-01'),(52,23,1,'2026-12-02')");
 $db->exec("DELETE FROM PhanCaNhanVien WHERE MaPhanCa=49");
 $svc->act('admin',0,9,['action'=>'holiday_save','date'=>'2026-12-01','name'=>'Holiday worked']);
-$svc->act('admin',0,9,array_replace($quota,['employee'=>23]));
+$dao->recordEmployeeStart(23, new DateTimeImmutable('2016-01-01', $tz));
 $svc->act('employee',23,6,['action'=>'request_send','type'=>'leave','from'=>'2026-11-30','to'=>'2026-12-02','reason'=>'Around holiday']);
 $svc->act('admin',0,9,['action'=>'decide','id'=>4,'decision'=>'approved']);
 $svc->act('employee',23,6,['action'=>'request_send','type'=>'correction','shift_id'=>51,'time_in'=>'08:05','time_out'=>'17:00','reason'=>'Holiday correction']);

@@ -14,7 +14,9 @@ $myEmployeeCode = 'NV' . str_pad((string)$myEmployeeId, 3, '0', STR_PAD_LEFT);
 <main class="page-container my-page">
     <?php if ($error !== null): ?><div class="notice notice--error" role="alert"><?= $h($error) ?></div><?php endif; ?>
     <section class="workspace" aria-label="Trang cá nhân">
-        <?php if ($activeTab === 'today'): ?>
+        <?php if ($activeTab === 'today'):
+            $todayStatus = $today['shift']['TrangThaiChung'] ?? $today['summary'];
+        ?>
             <section class="my-today-overview" aria-label="Lịch và chấm công hôm nay">
                 <section class="my-today-work-shift" aria-labelledby="my-today-shift-title">
                     <div class="my-today-work-shift-heading">
@@ -25,15 +27,33 @@ $myEmployeeCode = 'NV' . str_pad((string)$myEmployeeId, 3, '0', STR_PAD_LEFT);
                         </div>
                     </div>
                     <?php if ($today['shift'] !== null || $today['attendance'] !== null): ?>
-                        <div class="my-today-grid">
-                            <div><span>Giờ vào</span><strong><?= $checkIn ? $h((new DateTimeImmutable((string)$checkIn))->format('H:i')) : 'Chưa ghi nhận' ?></strong><?php if ($checkIn): ?><small><?= $h($today['attendance']['TrangThaiVao'] ?? $today['statuses']['entry']) ?></small><?php endif; ?></div>
-                            <div><span>Giờ ra</span><strong><?= $checkOut ? $h((new DateTimeImmutable((string)$checkOut))->format('H:i')) : 'Chưa ghi nhận' ?></strong><?php if ($checkOut): ?><small><?= $h($today['attendance']['TrangThaiRa'] ?? $today['statuses']['exit']) ?></small><?php endif; ?></div>
-                            <div class="my-today-summary"><span>Trạng thái chung</span><strong><?= $h($today['shift']['TrangThaiChung'] ?? $today['summary']) ?></strong></div>
-                        </div>
+                        <table class="my-today-table" aria-labelledby="my-today-shift-title">
+                            <thead>
+                                <tr><th scope="col">Giờ vào</th><th scope="col">Giờ ra</th><th scope="col">Trạng thái chung</th></tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td><?= $checkIn ? $h((new DateTimeImmutable((string)$checkIn))->format('H:i')) : 'Chưa ghi nhận' ?><?php if ($checkIn): ?><small><?= $h($today['attendance']['TrangThaiVao'] ?? $today['statuses']['entry']) ?></small><?php endif; ?></td>
+                                    <td><?= $checkOut ? $h((new DateTimeImmutable((string)$checkOut))->format('H:i')) : 'Chưa ghi nhận' ?><?php if ($checkOut): ?><small><?= $h($today['attendance']['TrangThaiRa'] ?? $today['statuses']['exit']) ?></small><?php endif; ?></td>
+                                    <td><?= $h($todayStatus) ?></td>
+                                </tr>
+                            </tbody>
+                        </table>
                     <?php endif; ?>
                 </section>
             </section>
-            <?php if (!empty($today['sessions'])): ?><div class="my-work-session-list" aria-label="Các phiên làm việc hôm nay"><?php foreach ($today['sessions'] as $session): ?><div class="my-work-session-row"><strong><?= $h($session['TenCa'] ?: 'Phiên làm việc') ?></strong><span><?= $h($session['GioVao'] ? (new DateTimeImmutable((string)$session['GioVao']))->format('H:i:s') : '--') ?>–<?= $h($session['GioRa'] ? (new DateTimeImmutable((string)$session['GioRa']))->format('H:i:s') : '--') ?></span><span><?= $h($session['TrangThaiVao']) ?> · <?= $h($session['TrangThaiRa']) ?></span><div class="work-session-timeline"><?php foreach ($session['Timeline'] as $item): ?><span class="<?= ($item['type'] ?? '') === 'TANG_CA' ? 'is-overtime' : ((($item['type'] ?? '') === 'BREAK') ? 'is-break' : '') ?>"><?= $h($item['name'] ?: 'Ca') ?> · <?= $h($item['start']->format('H:i')) ?>–<?= $h($item['end']->format('H:i')) ?></span><?php endforeach; ?></div></div><?php endforeach; ?></div><?php endif; ?>
+            <?php
+            $todaySessions = $today['sessions'] ?? [];
+            $singleSession = count($todaySessions) === 1 ? reset($todaySessions) : null;
+            $singleTimeline = $singleSession['Timeline'] ?? [];
+            // The headline already covers a single ordinary shift.
+            $headlineCoversSession = $singleSession !== null
+                && $today['shift'] !== null
+                && $singleSession['TenCa'] === $today['shift']['TenCa']
+                && count($singleTimeline) <= 1
+                && !in_array($singleTimeline[0]['type'] ?? '', ['TANG_CA', 'BREAK'], true);
+            ?>
+            <?php if ($todaySessions !== [] && !$headlineCoversSession): ?><div class="my-work-session-list" aria-label="Các phiên làm việc hôm nay"><?php foreach ($todaySessions as $session): ?><div class="my-work-session-row"><strong><?= $h($session['TenCa'] ?: 'Phiên làm việc') ?></strong><span><?= $h($session['GioVao'] ? (new DateTimeImmutable((string)$session['GioVao']))->format('H:i:s') : '--') ?>–<?= $h($session['GioRa'] ? (new DateTimeImmutable((string)$session['GioRa']))->format('H:i:s') : '--') ?></span><span><?= $h($session['TrangThaiVao']) ?> · <?= $h($session['TrangThaiRa']) ?></span><div class="work-session-timeline"><?php foreach ($session['Timeline'] as $item): ?><span class="<?= ($item['type'] ?? '') === 'TANG_CA' ? 'is-overtime' : ((($item['type'] ?? '') === 'BREAK') ? 'is-break' : '') ?>"><?= $h($item['name'] ?: 'Ca') ?> · <?= $h($item['start']->format('H:i')) ?>–<?= $h($item['end']->format('H:i')) ?></span><?php endforeach; ?></div></div><?php endforeach; ?></div><?php endif; ?>
             <?php if ($today['attendance'] !== null): ?>
                 <div class="my-today-evidence" aria-label="Ảnh chấm công hôm nay">
                     <div><span>Ảnh vào</span>
@@ -64,13 +84,13 @@ $myEmployeeCode = 'NV' . str_pad((string)$myEmployeeId, 3, '0', STR_PAD_LEFT);
             <?php endif; ?>
         <?php elseif ($activeTab === 'history'): ?>
             <section class="my-month-summary" aria-labelledby="my-month-title">
-                <form class="my-month-filter" method="get" action="/">
+                <form class="my-month-filter" method="get" data-auto-filter action="/">
                     <h2 id="my-month-title">Tổng hợp công theo tháng</h2>
                     <input type="hidden" name="action" value="my"><input type="hidden" name="tab" value="history">
                     <label for="my-work-month">Tháng/Năm
                         <input id="my-work-month" type="month" name="month" value="<?= $h($selectedMonth ?? '') ?>" required>
                     </label>
-                    <button class="button button--primary button--small" type="submit">Xem tháng</button>
+                    <noscript><button class="button button--primary button--small" type="submit">Xem tháng</button></noscript>
                 </form>
                 <?php if (isset($monthlySummary)): ?>
                     <dl class="my-month-totals">
@@ -87,11 +107,11 @@ $myEmployeeCode = 'NV' . str_pad((string)$myEmployeeId, 3, '0', STR_PAD_LEFT);
             </section>
             <details class="my-history-date-options" <?= isset($monthMode) && !$monthMode ? 'open' : '' ?>>
                 <summary>Lọc theo khoảng ngày</summary>
-            <form class="workspace-filters my-date-filter" method="get" action="/">
+            <form class="workspace-filters my-date-filter" method="get" data-auto-filter action="/">
                 <input type="hidden" name="action" value="my"><input type="hidden" name="tab" value="history">
                 <label for="my-from-date">Từ ngày<input id="my-from-date" type="date" name="from_date" value="<?= $h($fromDate) ?>"></label>
                 <label for="my-to-date">Đến ngày<input id="my-to-date" type="date" name="to_date" value="<?= $h($toDate) ?>"></label>
-                <button class="button button--primary button--small" type="submit">Lọc</button>
+                <noscript><button class="button button--primary button--small" type="submit">Lọc</button></noscript>
                 <a class="button button--secondary button--small" href="/?action=my&amp;tab=history">Xóa lọc</a>
             </form>
             </details>

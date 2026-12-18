@@ -77,6 +77,38 @@ final class LeaveManagementDAO
         return $this->select('SELECT Ngay,Ten FROM lichnghichung WHERE Ngay BETWEEN ? AND ? ORDER BY Ngay', [$from,$to]);
     }
 
+    /** Year zero is reserved for the employee's immutable registration date, not a quota. */
+    public function recordEmployeeStart(int $employeeId, DateTimeImmutable $at): void
+    {
+        $this->execute('INSERT INTO phepnam (MaNV,Nam,ChinhSach,CapNhatBoi,CapNhatLuc) VALUES (?,0,?,0,?)', [
+            $employeeId, json_encode(['hired_on'=>$at->format('Y-m-d')], JSON_THROW_ON_ERROR), $at->format('Y-m-d H:i:s'),
+        ]);
+    }
+
+    public function employeeStartDates(?int $employeeId): array
+    {
+        $where = $employeeId === null ? '' : ' WHERE MaNV=?';
+        $dates = [];
+        foreach ($this->select('SELECT MaNV,Nam,ChinhSach FROM phepnam' . $where . ' ORDER BY Nam ASC',
+                 $employeeId === null ? [] : [$employeeId]) as $row) {
+            $id = (int)$row['MaNV'];
+            $policy = json_decode($row['ChinhSach'], true, 512, JSON_THROW_ON_ERROR);
+            $date = $policy['hired_on'] ?? null;
+            if (is_string($date) && preg_match('/^\d{4}-\d{2}-\d{2}$/D', $date)) $dates[$id] ??= $date;
+        }
+        return $dates;
+    }
+
+    public function hasRecordedQuota(int $employeeId): bool
+    {
+        return $this->select('SELECT 1 FROM phepnam WHERE MaNV=? AND Nam<>0 LIMIT 1', [$employeeId]) !== [];
+    }
+
+    public function deleteEmployeeStart(int $employeeId): void
+    {
+        $this->execute('DELETE FROM phepnam WHERE MaNV=? AND Nam=0', [$employeeId]);
+    }
+
     public function annualPolicies(int $year, ?int $employeeId): array
     {
         $sql = 'SELECT MaNV,ChinhSach FROM phepnam WHERE Nam=?';

@@ -3,7 +3,8 @@ param(
     [ValidateSet('finetuned','original')][string]$ModelProfile='finetuned',
     [ValidateSet('webcam','esp32')][string]$CameraSource='webcam',
     [string]$Esp32StreamUrl='http://esp32cam.local:81/stream',
-    [switch]$EnableIoTDeviceApi
+    [switch]$EnableIoTDeviceApi,
+    [switch]$NativePythonConsoles
 )
 $ErrorActionPreference='Stop'
 $startupMutex=[System.Threading.Mutex]::new($false,'Local\PBL4_Finetuned_Startup')
@@ -91,7 +92,7 @@ Write-Pbl4Event 'DATABASE' 'INFO' 'MySQL XAMPP đã được xác minh trên c�
 if($env:MARIADB_HOST -ne '127.0.0.1' -or $env:MARIADB_PORT -ne '3306' -or $env:MARIADB_DATABASE -ne $Target -or $env:MARIADB_USER -ne 'pbl4_finetuned_app' -or [string]::IsNullOrWhiteSpace($env:MARIADB_PASSWORD)){throw 'Clone DB boundary must point to the XAMPP MySQL server on 127.0.0.1:3306, the exact clone schema, and its scoped app account.'}
 if($env:APP_DB_WRITES_ENABLED -ne '1' -or $env:KIOSK_AUTO_PILOT_ENABLED -ne '1'){throw 'Persistent local configuration must enable CRUD and the server-validated kiosk AUTO PILOT.'}
 if($EnableIoTDeviceApi -and ([string]::IsNullOrWhiteSpace($env:DEVICE_API_TOKEN) -or $env:DEVICE_API_TOKEN.Length -lt 64)){throw 'A device API token of at least 64 characters is required when IoT is explicitly enabled.'}
-$profiles=Get-Content -LiteralPath $Manifest -Raw|ConvertFrom-Json;$profile=$profiles.profiles.$ModelProfile;if(!$profile){throw 'Requested model profile is not configured.'};$model=Join-Path $Root $profile.recognition_onnx;if(!(Test-Path $model)){throw 'Model ONNX is missing.'};$hash=(Get-FileHash $model -Algorithm SHA256).Hash.ToLowerInvariant();if($hash -ne ([string]$profile.sha256).ToLowerInvariant()){throw 'ONNX SHA-256 does not match model profile.'};if($ModelProfile -eq 'finetuned' -and $hash -ne '38bcf8038914effe0b6172012d5d76dbf183c5c5025edac0ee7656cdec1e1373'){throw 'Fine-tuned ONNX hash does not match the handed-off file.'}
+$profiles=Get-Content -LiteralPath $Manifest -Raw|ConvertFrom-Json;$profile=$profiles.profiles.$ModelProfile;if(!$profile){throw 'Requested model profile is not configured.'};$model=Join-Path $Root $profile.recognition_onnx;if(!(Test-Path $model)){throw 'Model ONNX is missing.'};$sha256=[Security.Cryptography.SHA256]::Create();$modelStream=[IO.File]::OpenRead($model);try{$hash=[BitConverter]::ToString($sha256.ComputeHash($modelStream)).Replace('-','').ToLowerInvariant()}finally{$modelStream.Dispose();$sha256.Dispose()};if($hash -ne ([string]$profile.sha256).ToLowerInvariant()){throw 'ONNX SHA-256 does not match model profile.'};if($ModelProfile -eq 'finetuned' -and $hash -ne '38bcf8038914effe0b6172012d5d76dbf183c5c5025edac0ee7656cdec1e1373'){throw 'Fine-tuned ONNX hash does not match the handed-off file.'}
 $thresholdProperty=$profile.PSObject.Properties['threshold_reference'];if(!$thresholdProperty -or $null -eq $thresholdProperty.Value){throw 'Model profile threshold_reference is missing.'};$threshold=[double]::Parse([string]$thresholdProperty.Value,[Globalization.CultureInfo]::InvariantCulture);if([double]::IsNaN($threshold)-or[double]::IsInfinity($threshold)-or$threshold-lt-1-or$threshold-gt 1){throw 'Model profile threshold_reference is outside [-1, 1].'}
 $env:FACE_MODEL=$ModelProfile;$env:FACE_RECOGNITION_THRESHOLD=$threshold.ToString('R',[Globalization.CultureInfo]::InvariantCulture);$env:FACE_EMBEDDING_NAMESPACE=if($ModelProfile -eq 'finetuned'){'finetuned'}else{'original'};$env:KIOSK_ADMIN_CONFIRM_WRITES_ENABLED='0';$env:CAMERA_SERVICE_PORT='5100';$env:AI1_PORT='5101';$env:AI1_BASE_URL='http://127.0.0.1:5101';$env:AI1_SERVICE_URL='http://127.0.0.1:5101';$env:PHP_FACE_GALLERY_URL='http://127.0.0.1:8081/?action=internal_face_gallery';$env:FLASK_CAMERA_FRAME_URL='http://127.0.0.1:5100/internal/camera/frame';$env:CAMERA_FRAME_URL=$env:FLASK_CAMERA_FRAME_URL;$env:KIOSK_TOUCH_TO_WAKE=if($EnableIoTDeviceApi){'1'}else{'0'}
 New-Item -ItemType Directory -Force -Path $Runtime | Out-Null
@@ -138,6 +139,7 @@ if($existingWeb -and $existingCamera -and $existingAi){
         $existingAiHealth=Invoke-RestMethod 'http://127.0.0.1:5101/health' -TimeoutSec 2
         $existingCameraHealth=Invoke-RestMethod 'http://127.0.0.1:5100/health' -TimeoutSec 2
         if($existingWebHealth.StatusCode -eq 200 -and
+            [string]$existingWebHealth.Headers['Server'] -like 'Apache*' -and
             $existingAiHealth.model_ready -and
             $existingAiHealth.model -eq "buffalo_l_$ModelProfile" -and
             $existingAiHealth.model_sha256 -eq $hash -and
@@ -145,27 +147,41 @@ if($existingWeb -and $existingCamera -and $existingAi){
             $existingAiHealth.threshold_configuration_valid -and
             [Math]::Abs([double]$existingAiHealth.threshold-$threshold) -lt 1e-12 -and
             $existingAiHealth.operating_mode -eq 'PREVIEW_ONLY' -and
+            $existingAiHealth.attendance_ready -eq $false -and
             $existingCameraHealth.service -eq 'clone-camera-relay'){
-            $running=@((Get-Pbl4ProcessRecord 8081 'php' 'index.php'),(Get-Pbl4ProcessRecord 5100 'camera-relay' 'camera_relay.py'),(Get-Pbl4ProcessRecord 5101 'ai1' 'ai_service.py'))
+            $running=@((Get-Pbl4ProcessRecord 8081 'apache' (Join-Path $Runtime 'apache\pbl4-8081.conf')),(Get-Pbl4ProcessRecord 5100 'camera-relay' 'camera_relay.py'),(Get-Pbl4ProcessRecord 5101 'ai1' 'ai_service.py'))
             if($EnableIoTDeviceApi){$running+=Get-Pbl4ProcessRecord 8082 'iot-api' 'iot_api_router.php'}
             Save-Pbl4RuntimeState $running ([string]$existingAiHealth.operating_mode) ([bool]$existingAiHealth.attendance_ready)
             Write-Pbl4Event 'LAUNCHER' 'INFO' 'Các dịch vụ đã chạy ổn định; không khởi động trùng.'
-            Write-Output "CLONE_ALREADY_RUNNING profile=$ModelProfile database=$Target web=8081 camera=5100 ai1=5101"
+            Write-Output "CLONE_ALREADY_RUNNING profile=$ModelProfile database=$Target web=8081 camera=5100 ai1=5101 web_server=apache"
             return
         }
     } catch {}
 }
 $portsToCheck=@(8081,5100,5101);if($EnableIoTDeviceApi){$portsToCheck+=8082};foreach($port in $portsToCheck){if(@(Get-Pbl4Listener -Port $port).Count){throw "Port $port is occupied; no process was stopped."}}
 New-Item -ItemType Directory -Force -Path $Logs|Out-Null
-$webOut=Join-Path $Logs "web-$RunId.stdout.log";$webErr=Join-Path $Logs "web-$RunId.stderr.log";$web=Start-Process -FilePath $Php -ArgumentList @('-S','127.0.0.1:8081','-t',$Root,(Join-Path $Root 'index.php')) -WorkingDirectory $Root -WindowStyle Hidden -PassThru -RedirectStandardOutput $webOut -RedirectStandardError $webErr
-$relayOut=Join-Path $Logs "camera-$RunId.stdout.log";$relayErr=Join-Path $Logs "camera-$RunId.stderr.log";$relay=Start-Process -FilePath $Python -ArgumentList @('camera_relay.py') -WorkingDirectory $Root -WindowStyle Hidden -PassThru -RedirectStandardOutput $relayOut -RedirectStandardError $relayErr
-$aiOut=Join-Path $Logs "ai1-$RunId.stdout.log";$aiErr=Join-Path $Logs "ai1-$RunId.stderr.log";$ai=Start-Process -FilePath $Python -ArgumentList @('ai_service.py') -WorkingDirectory $Root -WindowStyle Hidden -PassThru -RedirectStandardOutput $aiOut -RedirectStandardError $aiErr
+$webErr=Join-Path $Logs 'apache-8081-error.log'
+$null=& (Join-Path $PSScriptRoot 'start_xampp_apache.ps1')
+if($NativePythonConsoles){
+    # One window for the unmodified Apache access stream; never replay old rows.
+    $accessLog=Join-Path $Logs 'apache-8081-access.log'
+    $quotedAccessLog=$accessLog.Replace("'", "''")
+    $readAccessLog="while(!(Test-Path -LiteralPath '$quotedAccessLog')){Start-Sleep -Milliseconds 200}; Get-Content -LiteralPath '$quotedAccessLog' -Tail 0 -Wait"
+    $accessCommand=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($readAccessLog))
+    Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList @('-NoLogo','-NoProfile','-EncodedCommand',$accessCommand) -WindowStyle Normal
+    $relay=Start-Process -FilePath $Python -ArgumentList @('camera_relay.py') -WorkingDirectory $Root -WindowStyle Normal -PassThru
+    $ai=Start-Process -FilePath $Python -ArgumentList @('ai_service.py') -WorkingDirectory $Root -WindowStyle Normal -PassThru
+    $relayErr='the camera Python console';$aiErr='the AI Python console'
+}else{
+    $relayOut=Join-Path $Logs "camera-$RunId.stdout.log";$relayErr=Join-Path $Logs "camera-$RunId.stderr.log";$relay=Start-Process -FilePath $Python -ArgumentList @('camera_relay.py') -WorkingDirectory $Root -WindowStyle Hidden -PassThru -RedirectStandardOutput $relayOut -RedirectStandardError $relayErr
+    $aiOut=Join-Path $Logs "ai1-$RunId.stdout.log";$aiErr=Join-Path $Logs "ai1-$RunId.stderr.log";$ai=Start-Process -FilePath $Python -ArgumentList @('ai_service.py') -WorkingDirectory $Root -WindowStyle Hidden -PassThru -RedirectStandardOutput $aiOut -RedirectStandardError $aiErr
+}
 if($EnableIoTDeviceApi){$iotOut=Join-Path $Logs "iot-api-$RunId.stdout.log";$iotErr=Join-Path $Logs "iot-api-$RunId.stderr.log";$iotRouter=Join-Path $Root 'iot_api_router.php';if(!(Test-Path $iotRouter)){throw 'Dedicated IoT API router is missing.'};$iotApi=Start-Process -FilePath $Php -ArgumentList @('-S','0.0.0.0:8082','-t',$Root,$iotRouter) -WorkingDirectory $Root -WindowStyle Hidden -PassThru -RedirectStandardOutput $iotOut -RedirectStandardError $iotErr}else{$iotApi=$null}
-$webReady=$false;$aiHealth=$null;$cameraHealth=$null;$iotApiReady=$false;for($i=0;$i -lt 90;$i++){Start-Sleep -Seconds 1;try{$r=Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:8081/?action=login' -TimeoutSec 2;if($r.StatusCode -eq 200){$webReady=$true}}catch{};try{$aiHealth=Invoke-RestMethod 'http://127.0.0.1:5101/health' -TimeoutSec 2}catch{};try{$cameraHealth=Invoke-RestMethod 'http://127.0.0.1:5100/health' -TimeoutSec 2}catch{};if($EnableIoTDeviceApi){try{$null=Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:8082/api/iot/start' -Method GET -TimeoutSec 2}catch{if($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 405){$iotApiReady=$true}}};if($webReady -and $aiHealth.model_ready -and $cameraHealth.service -eq 'clone-camera-relay' -and (!$EnableIoTDeviceApi -or $iotApiReady)){break}}
-if(!$webReady){throw "PHP web did not become ready; inspect $webErr"};Write-Pbl4Event 'WEB' 'INFO' 'Giao diện Web đã sẵn sàng trên cổng 8081.';if(!$cameraHealth -or $cameraHealth.service -ne "clone-camera-relay"){throw "Clone Camera Relay did not become ready on 5100; inspect $relayErr"};if($EnableIoTDeviceApi -and !$iotApiReady){throw "Dedicated IoT API did not become ready on 8082; inspect $iotErr"};if(!$aiHealth -or !$aiHealth.model_ready -or !$aiHealth.threshold_configuration_valid -or [Math]::Abs([double]$aiHealth.threshold-$threshold)-gt 1e-12 -or $aiHealth.model -ne "buffalo_l_$ModelProfile" -or $aiHealth.model_sha256 -ne $hash -or [int]$aiHealth.embedding_dimensions -ne 512 -or $aiHealth.attendance_ready -or $aiHealth.operating_mode -ne 'PREVIEW_ONLY'){throw "AI1 did not verify the requested model/hash/512D output/manifest threshold and preview-only guard; inspect $aiErr"}
-$processes=@((Get-Pbl4ProcessRecord 8081 'php' 'index.php'),(Get-Pbl4ProcessRecord 5100 'camera-relay' 'camera_relay.py'),(Get-Pbl4ProcessRecord 5101 'ai1' 'ai_service.py'));if($EnableIoTDeviceApi){$processes+=Get-Pbl4ProcessRecord 8082 'iot-api' 'iot_api_router.php'};Save-Pbl4RuntimeState $processes ([string]$aiHealth.operating_mode) ([bool]$aiHealth.attendance_ready)
+$webReady=$false;$aiHealth=$null;$cameraHealth=$null;$iotApiReady=$false;for($i=0;$i -lt 90;$i++){Start-Sleep -Seconds 1;try{$r=Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:8081/?action=login' -TimeoutSec 2;if($r.StatusCode -eq 200 -and [string]$r.Headers['Server'] -like 'Apache*'){$webReady=$true}}catch{};try{$aiHealth=Invoke-RestMethod 'http://127.0.0.1:5101/health' -TimeoutSec 2}catch{};try{$cameraHealth=Invoke-RestMethod 'http://127.0.0.1:5100/health' -TimeoutSec 2}catch{};if($EnableIoTDeviceApi){try{$null=Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:8082/api/iot/start' -Method GET -TimeoutSec 2}catch{if($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 405){$iotApiReady=$true}}};if($webReady -and $aiHealth.model_ready -and $cameraHealth.service -eq 'clone-camera-relay' -and (!$EnableIoTDeviceApi -or $iotApiReady)){break}}
+if(!$webReady){throw "XAMPP Apache web did not become ready; inspect $webErr"};Write-Pbl4Event 'WEB' 'INFO' 'Giao diện Web đã sẵn sàng trên cổng 8081.';if(!$cameraHealth -or $cameraHealth.service -ne "clone-camera-relay"){throw "Clone Camera Relay did not become ready on 5100; inspect $relayErr"};if($EnableIoTDeviceApi -and !$iotApiReady){throw "Dedicated IoT API did not become ready on 8082; inspect $iotErr"};if(!$aiHealth -or !$aiHealth.model_ready -or !$aiHealth.threshold_configuration_valid -or [Math]::Abs([double]$aiHealth.threshold-$threshold)-gt 1e-12 -or $aiHealth.model -ne "buffalo_l_$ModelProfile" -or $aiHealth.model_sha256 -ne $hash -or [int]$aiHealth.embedding_dimensions -ne 512 -or $aiHealth.attendance_ready -or $aiHealth.operating_mode -ne 'PREVIEW_ONLY'){throw "AI1 did not verify the requested model/hash/512D output/manifest threshold and preview-only guard; inspect $aiErr"}
+$processes=@((Get-Pbl4ProcessRecord 8081 'apache' (Join-Path $Runtime 'apache\pbl4-8081.conf')),(Get-Pbl4ProcessRecord 5100 'camera-relay' 'camera_relay.py'),(Get-Pbl4ProcessRecord 5101 'ai1' 'ai_service.py'));if($EnableIoTDeviceApi){$processes+=Get-Pbl4ProcessRecord 8082 'iot-api' 'iot_api_router.php'};Save-Pbl4RuntimeState $processes ([string]$aiHealth.operating_mode) ([bool]$aiHealth.attendance_ready)
 Write-Pbl4Event 'LAUNCHER' 'INFO' 'Toàn bộ dịch vụ đã được kiểm tra và sẵn sàng.'
-$iotStatus=if($EnableIoTDeviceApi){'enabled:8082'}else{'disabled'};Write-Output "CLONE_READY profile=$ModelProfile database=$Target server=127.0.0.1:3306 model_sha256=$hash web=http://127.0.0.1:8081/ ai1=http://127.0.0.1:5101/health camera_relay=5100 camera_api_ready=true iot_api=$iotStatus crud_writes=enabled kiosk_auto_pilot=enabled legacy_employee_id_api=disabled device_api_token_configured=$([bool]($env:DEVICE_API_TOKEN -and $env:DEVICE_API_TOKEN.Length -ge 32))"
+$iotStatus=if($EnableIoTDeviceApi){'enabled:8082'}else{'disabled'};Write-Output "CLONE_READY profile=$ModelProfile database=$Target server=127.0.0.1:3306 model_sha256=$hash web=http://127.0.0.1:8081/ ai1=http://127.0.0.1:5101/health camera_relay=5100 camera_api_ready=true web_server=apache iot_api=$iotStatus crud_writes=enabled kiosk_auto_pilot=enabled legacy_employee_id_api=disabled device_api_token_configured=$([bool]($env:DEVICE_API_TOKEN -and $env:DEVICE_API_TOKEN.Length -ge 32))"
 
 } finally {
     try{$startupMutex.ReleaseMutex()}catch{}

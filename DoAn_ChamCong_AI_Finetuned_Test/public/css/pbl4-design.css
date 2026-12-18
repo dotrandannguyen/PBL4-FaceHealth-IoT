@@ -59,7 +59,6 @@ body { line-height: 1.45; }
 .attendance-workspace input[type="search"]::placeholder { color: var(--muted); }
 .my-month-summary,.my-today-work-shift-heading { background: #fafbfd; }
 .my-month-totals > div { background: #fff; }
-.employee-shell .app-topbar { border-bottom-color: var(--border); }
 .login-page { background: #eff2f9; }
 .login-page .public-topbar { background: #fff; border-bottom: 1px solid var(--border); }
 .login-page .auth-layout {
@@ -178,7 +177,17 @@ body { font-family: var(--ui-font); font-size: .9375rem; line-height: 1.5; }
 
 /* Weekly roster: one employee per row; keep the day list on narrow screens. */
 .shift-week-toolbar, .shift-week-nav { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.shift-week-toolbar > .shift-plan-date-form { margin-left: auto; }
+.shift-week-toolbar > .shift-plan-date-form {
+    flex-wrap: nowrap;
+    gap: 8px;
+    max-width: 100%;
+}
+.shift-week-toolbar .shift-plan-date-form input[type="date"] {
+    width: 10rem;
+    min-width: 0;
+    min-height: 40px;
+}
+.shift-week-toolbar .shift-plan-date-form button { flex: none; min-height: 40px; white-space: nowrap; }
 .shift-week-nav strong { min-width: 122px; text-align: center; white-space: nowrap; }
 .shift-week-nav a.button { padding-inline: 12px; min-width: 40px; font-size: 1.25rem; }
 .shift-week-scroll { overflow-x: auto; border: 1px solid #e0e8f1; border-radius: 10px; }
@@ -207,13 +216,10 @@ body { font-family: var(--ui-font); font-size: .9375rem; line-height: 1.5; }
 .shift-day-tabs { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin-bottom: 14px; }
 .shift-day-tabs a { display: grid; text-align: center; gap: 3px; padding: 6px 2px; border-radius: 8px; color: #324b64; text-decoration: none; font-size: .84rem; background: #f4f7fa; }
 .shift-day-tabs a[aria-current="date"] { background: #dcecff; color: #173c64; }
-.shift-copy-preview { padding: 12px; margin-top: 12px; border: 1px solid #d7e4f2; border-radius: 8px; background: #f5f9ff; }
-.shift-copy-preview ul { max-height: 160px; overflow: auto; padding-left: 22px; }
-.shift-copy-preview form, .shift-editor-unassign { margin-top: 12px; }
+.shift-editor-unassign { margin-top: 12px; }
 @media (max-width: 760px) {
     .shift-workspace .shift-week-board { display: none; }
     .shift-workspace .shift-mobile-roster { display: block; }
-    .shift-week-toolbar > .shift-plan-date-form { margin-left: 0; }
 }
 
 .shift-quick-dialog {
@@ -232,3 +238,139 @@ body { font-family: var(--ui-font); font-size: .9375rem; line-height: 1.5; }
 .shift-quick-dialog .form-actions { margin-top: 14px; }
 .shift-week-add { font-size: .82rem; }
 #shift-editor { scroll-margin-top: 84px; }
+
+.monitoring-filter-reset { display: flex; align-self: end; gap: 8px; }
+.monitoring-filter-reset .button { min-height: 40px; white-space: nowrap; }
+.workspace-filter-actions.monitoring-page-size-row { justify-content: flex-start; }
+
+/* Page content uses the available width instead of a second outer card. */
+:is(.admin-page, .employee-page) .admin-page-content > .page-container {
+    max-width: none;
+    padding-top: 6px;
+}
+:is(.admin-page, .employee-page) .admin-page-content > .page-container > .workspace:not(.employee-form-workspace) {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    overflow: visible;
+}
+:is(.admin-page, .employee-page) .admin-page-content > .page-container > .workspace > .workspace-filters {
+    padding: 8px 0;
+    margin: 0;
+}
+:is(.admin-page, .employee-page) .admin-page-content > .page-container > .workspace > :is(.table-scroll, .workspace-table) {
+    margin-top: 10px;
+}
+/* Employee sections sit on the page, not inside nested cards. */
+.employee-page :is(.my-today-overview, .my-today-work-shift, .my-month-summary) {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    overflow: visible;
+}
+.employee-page .my-today-work-shift-heading {
+    justify-content: flex-start;
+    gap: 6px 18px;
+    padding: 12px 0;
+    background: transparent;
+}
+.employee-page .my-today-work-shift-heading h2 { font-size: 1.1rem; }
+.employee-page .my-today-work-shift-plan { align-items: baseline; }
+.my-today-table {
+    width: 100%;
+    margin-top: 10px;
+    border-collapse: collapse;
+    table-layout: fixed;
+    font-size: .9375rem;
+}
+.my-today-table :is(th,td) {
+    padding: 8px clamp(6px, 1vw, 12px);
+    border: 1px solid #cdd7e4;
+    text-align: left;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+}
+.my-today-table th { background: #edf2f8; font-weight: 650; }
+.my-today-table td { background: #fff; }
+.my-today-table small { display: block; margin-top: 3px; color: var(--muted); }
+.employee-page .my-month-summary { padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.employee-page .my-history-date-options { margin-inline: 0; }
+.employee-page .leave-page .leave-panel { padding-inline: 0; }
+.employee-page .leave-panel .table-scroll { margin-top: 10px; }
+/* A light grid separates data without putting the whole page inside a card. */
+:is(.admin-page, .employee-page) .workspace :is(.employee-table, .leave-table) {
+    border-top: 1px solid #cdd7e4;
+}
+:is(.admin-page, .employee-page) .workspace :is(.employee-table, .leave-table) thead th {
+    background: #edf2f8;
+    border-bottom: 1px solid #cdd7e4;
+}
+:is(.admin-page, .employee-page) .workspace :is(.employee-table, .leave-table) tbody td {
+    border-bottom: 1px solid #e2e8f0;
+}
+@media (min-width: 761px) {
+    :is(.admin-page, .employee-page) .workspace :is(.employee-table, .leave-table) tr > :not(:last-child) {
+        border-right: 1px solid #e2e8f0;
+    }
+}
+.monthly-attendance-filters {
+    display: grid;
+    grid-template-columns: minmax(145px, 174px) minmax(200px, 286px) max-content;
+    align-items: end;
+    justify-content: start;
+    gap: 10px 12px;
+}
+.monthly-attendance-filters > label {
+    display: grid;
+    gap: 5px;
+    min-width: 0;
+    font-weight: 600;
+}
+.admin-page .monthly-attendance-filters > label > :is(input[type="month"], select) {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    height: 42px;
+    padding: 0 10px;
+    border: 1px solid #d5dce6;
+    border-radius: 10px;
+    background: #fff;
+    color: var(--text);
+    font: inherit;
+    font-weight: 400;
+}
+.monthly-attendance-filters > .button { min-height: 42px; white-space: nowrap; }
+@media (max-width: 800px) {
+    .monthly-attendance-filters {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+    }
+    .monthly-attendance-filters > .button { justify-self: start; }
+}
+@media (max-width: 390px) {
+    .monthly-attendance-filters { grid-template-columns: 1fr; }
+}
+
+/* Desktop administration has no second title bar. */
+.admin-mobile-nav { display: none; }
+.sidebar-kiosk-link {
+    align-self: stretch;
+    color: #fff;
+    background: rgb(255 255 255 / 9%);
+    border: 1px solid rgb(255 255 255 / 24%);
+}
+.sidebar-kiosk-link:focus-visible { outline: 2px solid #ffbf91; outline-offset: 2px; }
+.overview-toolbar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    margin-bottom: 12px;
+}
+.overview-toolbar time { color: var(--text); font-weight: 600; }
+@media (max-width: 800px) {
+    .admin-mobile-nav { display: flex; padding: 8px 14px 0; }
+    .employee-shell.is-collapsed .sidebar-account-text { display: grid; }
+}

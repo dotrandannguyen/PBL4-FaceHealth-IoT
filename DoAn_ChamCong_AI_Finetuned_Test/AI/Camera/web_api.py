@@ -510,14 +510,6 @@ def bulk_assign_shifts():
     return jsonify(result), (200 if result.get("status") == "success" else 400)
 
 
-@app.post('/api/shift-assignments/copy-week')
-@legacy_write_api_retired
-@admin_required
-def copy_week_shifts():
-    result = services.copy_week_shift_assignments(request.get_json(silent=True) or {})
-    return jsonify(result), (200 if result.get("status") == "success" else 400)
-
-
 @app.delete('/api/shift-assignments/<int:assignment_id>')
 @legacy_write_api_retired
 @admin_required

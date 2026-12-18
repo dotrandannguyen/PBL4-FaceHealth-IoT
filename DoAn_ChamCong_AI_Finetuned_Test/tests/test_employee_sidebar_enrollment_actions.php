@@ -32,7 +32,16 @@ foreach (['Tổng quan', 'Chấm công', 'Nhân viên', 'Ca làm việc', 'Phân
     if (!str_contains($nav, $label)) $failures[] = "Sidebar link missing: {$label}";
 }
 if (str_contains($html, 'topbar-breadcrumb')) $failures[] = 'Redundant header breadcrumb must not render';
-if (substr_count($html, 'class="topbar-page-title"') !== 1) $failures[] = 'Page title must render exactly once in the top bar';
+if (str_contains($html, 'class="app-topbar"')) $failures[] = 'Desktop admin must not render a title bar';
+if (!str_contains($html, 'id="mobile-menu-button"')) $failures[] = 'Mobile menu toggle is missing';
+$kioskUrl = '/?action=man-hinh-cham-cong&amp;device_id=1';
+$footer = '';
+if (preg_match('/<div class="sidebar-bottom">.*?<\/aside>/s', $html, $match)) $footer = $match[0];
+$linkPosition = strpos($footer, $kioskUrl);
+$accountPosition = strpos($footer, 'class="sidebar-account-meta"');
+if ($linkPosition === false || $accountPosition === false || $linkPosition >= $accountPosition || substr_count($html, $kioskUrl) !== 1) {
+    $failures[] = 'Kiosk link must appear once, directly above the sidebar account block';
+}
 if (substr_count($html, 'Quản trị viên') !== 1) $failures[] = 'Admin label must render exactly once';
 if (str_contains($nav, 'Enrollment') || str_contains($nav, 'Thiết bị') || str_contains($nav, 'action=devices')) {
     $failures[] = 'Removed Enrollment/Devices link still appears in sidebar';
@@ -50,6 +59,23 @@ if (!str_contains($html, 'Chuyển nhân viên này sang trạng thái nghỉ vi
 if (!str_contains($html, 'không thể hoàn tác')) $failures[] = 'Permanent-delete confirmation missing';
 if (substr_count($html, 'class="employee-row"') !== 3) $failures[] = 'Fixture employee rows unexpectedly duplicated or omitted';
 
+foreach (['my', 'leave'] as $employeeAction) {
+    $_SESSION = ['user_id' => 2, 'is_admin' => false, 'ma_nv' => 2, 'display_name' => 'Nhân viên mẫu', 'employee_csrf_token' => 'employee-fixture-token'];
+    $_GET = ['action' => $employeeAction];
+    $pageTitle = 'Trang nhân viên';
+    ob_start();
+    require __DIR__ . '/../View/layouts/header.php';
+    require __DIR__ . '/../View/layouts/footer.php';
+    $employeeHtml = (string)ob_get_clean();
+    if (str_contains($employeeHtml, 'class="app-topbar"') || substr_count($employeeHtml, 'id="mobile-menu-button"') !== 1) {
+        $failures[] = "Employee top bar or mobile toggle incorrect on {$employeeAction}";
+    }
+    if (!preg_match('/class="employee-sidebar-account"|class="sidebar-account-meta employee-sidebar-account"/', $employeeHtml)
+        || !preg_match('/employee-sidebar-account[\s\S]*?Nhân viên mẫu[\s\S]*?NV002[\s\S]*?action=logout/', $employeeHtml)
+        || substr_count($employeeHtml, 'Nhân viên mẫu') !== 1 || str_contains($employeeHtml, $kioskUrl)) {
+        $failures[] = "Employee identity or footer incorrect on {$employeeAction}";
+    }
+}
 if ($failures !== []) {
     fwrite(STDERR, "FAIL: " . implode('; ', $failures) . "\n");
     exit(1);

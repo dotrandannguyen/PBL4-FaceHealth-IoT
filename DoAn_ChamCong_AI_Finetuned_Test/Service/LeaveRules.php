@@ -119,7 +119,7 @@ final class LeaveRules {
     public static function act(array &$s, string $role, int $emp, array $p, ?string $now = null): string {
         $now ??= (new DateTimeImmutable("now", new DateTimeZone("Asia/Ho_Chi_Minh")))->format("Y-m-d H:i");
         $action = self::value($p,'action');
-        $admin = in_array($action,['holiday_save','holiday_delete','quota_calculate','decide'],true);
+        $admin = in_array($action,['holiday_save','holiday_delete','decide'],true);
         $employee = in_array($action,['request_send','request_cancel'],true);
         self::need(($admin && $role==='admin') || ($employee && $role==='employee' && isset($s['employees'][$emp])), 'Bạn không có quyền thao tác này.');
         if ($action==='holiday_save' || $action==='holiday_delete') {
@@ -134,17 +134,6 @@ final class LeaveRules {
             if ($save) $s['holidays'][$d]=['name'=>self::line($p,'name',120)];
             else unset($s['holidays'][$d]);
             return $save ? 'Đã lưu ngày nghỉ chung.' : 'Đã bỏ ngày nghỉ chung.';
-        }
-        if ($action==='quota_calculate') {
-            $target=self::amount($p,'employee',1,2147483647);
-            $year=self::amount($p,'year',2000,2099);
-            $asOf=self::date($p,'as_of');
-            self::need(isset($s['employees'][$target]), 'Không tìm thấy nhân viên.');
-            self::need((int)substr($asOf,0,4)===$year && $asOf<=substr($now,0,10),'Ngày tính phải thuộc năm đã chọn và không ở tương lai.');
-            $policy=AnnualLeavePolicy::calculate(self::value($p,'hired_on'),self::amount($p,'base_days',12,16),self::amount($p,'eligible_months',0,12),$asOf);
-            self::need($policy['quota_twelfths']>=self::balance($s,$target,$year)['used']*12,'Phép tính ra không thể thấp hơn số ngày phép đã dùng.');
-            $s['leave_policies'][$year][$target]=$policy+['applied_at'=>$now,'actor'=>'Quản trị demo'];
-            return 'Đã tính và lưu phép năm.';
         }
         if ($action==='request_send') {
             $type=self::value($p,'type');

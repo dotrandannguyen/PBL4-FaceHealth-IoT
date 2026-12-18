@@ -65,24 +65,12 @@ test('optional search matches accents or employee code and keeps valid selected 
     input.value = ''; input.dispatch('input');
     assert.deepEqual(select.options, options);
 });
-test('copy week validates Monday and invalidates preview when dates change', () => {
-    const source = new Element({value:'2026-12-14', defaultValue:'2026-12-14'});
-    const target = new Element({value:'2026-12-21', defaultValue:'2026-12-21'});
-    const preview = new Element({hidden:false});
-    run('public/js/shift_assignment.js', {
-        'shift-copy-preview-form': {}, 'shift-copy-preview': preview, 'source-week': source, 'target-week':target,
-    });
-    assert.equal(preview.hidden, false);
-    source.value = '2026-12-15'; source.dispatch('input');
-    assert.ok(source.validityMessage);
-    assert.equal(preview.hidden, true);
-    source.value = '2026-12-28'; source.dispatch('change');
-    assert.equal(source.validityMessage, '');
-    assert.equal(target.value, '2027-01-04');
-    assert.equal(target.validityMessage, '');
-    target.value = '2027-01-11'; target.dispatch('input');
-    assert.ok(target.validityMessage);
-    assert.equal(preview.hidden, true);
+test('weekly copying is retired while bulk assignment remains', () => {
+    const view = fs.readFileSync('View/shifts/index.php', 'utf8');
+    const router = fs.readFileSync('index.php', 'utf8');
+    assert.doesNotMatch(view, /copy_week_shifts|shift-copy-preview/);
+    assert.doesNotMatch(router, /copy_week_shifts/);
+    assert.match(view, /bulk_assign_shift/);
 });
 test('weekly quick add populates read-only fixture and restores focus on close', () => {
     const employee = new Element(), date = new Element(), employeeLabel = new Element(), dayLabel = new Element();

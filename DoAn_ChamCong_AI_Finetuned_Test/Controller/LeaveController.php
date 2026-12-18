@@ -15,17 +15,17 @@ final class LeaveController
         $role = $isAdmin ? 'admin' : 'employee';
         $emp = $isAdmin ? 0 : (int)$_SESSION['ma_nv'];
         $actor = (int)$_SESSION['user_id'];
-        $pageTitle = $isAdmin ? 'Nghỉ & yêu cầu' : 'Yêu cầu của tôi';
+        $pageTitle = $isAdmin ? 'Nghỉ & yêu cầu' : 'Nghỉ';
         $today = (new DateTimeImmutable('now', new DateTimeZone('Asia/Ho_Chi_Minh')))->format('Y-m-d');
         $year = filter_var($_GET['year'] ?? null, FILTER_VALIDATE_INT, ['options'=>['min_range'=>2020, 'max_range'=>2099]]);
         $year = $year === false ? (int)substr($today, 0, 4) : $year;
         $tab = $_GET['tab'] ?? 'requests';
-        if (!in_array($tab, ['calendar', 'leave', 'requests'], true)) {
+        if (!in_array($tab, ['calendar', 'leave', 'requests'], true) || (!$isAdmin && $tab === 'leave')) {
             $tab = 'requests';
         }
         $csrf = CsrfToken::token();
         $state = ['employees'=>[], 'holidays'=>[], 'requests'=>[]];
-        $balances = $correctionOptions = $annualDefaults = [];
+        $balances = $correctionOptions = [];
         $flash = $_SESSION['leave_notice'] ?? null;
         unset($_SESSION['leave_notice']);
         $available = false;
@@ -45,7 +45,7 @@ final class LeaveController
                 }
                 $operation = $_POST['action'] ?? null;
                 $allowed = $isAdmin
-                    ? ['holiday_save','holiday_delete','quota_calculate','decide']
+                    ? ['holiday_save','holiday_delete','decide']
                     : ['request_send','request_cancel'];
                 if (!is_string($operation) || !in_array($operation, $allowed, true)) {
                     http_response_code(403);

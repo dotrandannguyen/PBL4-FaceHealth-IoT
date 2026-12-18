@@ -19,7 +19,8 @@ $shiftLabel = static function (string $start, string $end) use ($dateLabel): str
 };
 $current = $url($tab);
 $isAdmin = $role === 'admin';
-$items = ['requests'=>'Yêu cầu','calendar'=>'Lịch nghỉ chung','leave'=>'Phép năm'];
+$items = ['requests'=>'Yêu cầu','calendar'=>'Lịch nghỉ chung'];
+if ($isAdmin) $items['leave'] = 'Phép năm';
 $balances = $balances ?? [];
 $flash = $flash ?? null;
 $statuses = ['pending'=>'Chờ duyệt','approved'=>'Đã duyệt','rejected'=>'Từ chối','cancelled'=>'Đã hủy'];
@@ -33,34 +34,13 @@ $hidden = static function (string $action) use ($h, $csrf): void {
 };
 $person = static fn($id): string => $employees[$id] ?? 'Nhân viên';
 $balance = $balances[$emp] ?? ['quota'=>0,'used'=>0,'remaining'=>0];
-$annualDefaults = $annualDefaults ?? [];
-$cutoff = (int)$year < (int)substr($today, 0, 4) ? $year . '-12-31' :
-    ((int)$year === (int)substr($today, 0, 4) ? $today : '');
-$annualInput = static function ($id) use ($balances, $annualDefaults, $cutoff): array {
-    $data = $balances[$id]['policy'] ?? $annualDefaults[$id] ?? [];
-    return [
-        'hired_on'=>(string)($data['hired_on'] ?? ''),
-        'as_of'=>(string)($data['as_of'] ?? $cutoff),
-        'base_days'=>(int)($data['base_days'] ?? 12),
-        'eligible_months'=>(string)($data['eligible_months'] ?? ''),
-    ];
-};
-$firstAnnual = $annualInput(array_key_first($employees));
-$policySummary = static function (?array $policy) use ($dayNumber): string {
-    if (!$policy) return 'Chưa tính theo quy tắc';
-    $extra = (int)$policy['seniority_days'];
-    $quota = isset($policy['quota_twelfths']) ? $policy['quota_twelfths'] / 12 : $policy['quota'];
-    return $dayNumber($policy['base_days']) . ' ngày cơ bản' .
-        ($extra ? ' + ' . $dayNumber($extra) . ' ngày thâm niên' : '') .
-        ' · ' . (int)$policy['eligible_months'] . '/12 tháng → ' . $dayNumber($quota) . ' ngày';
-};
 $holidays = array_filter($state['holidays'] ?? [], static fn($value, $date): bool => str_starts_with((string)$date, $year . '-'), ARRAY_FILTER_USE_BOTH);
 ksort($holidays);
 ?>
 <?php require __DIR__ . '/../layouts/header.php'; ?>
 <main class="page-container leave-page">
     <section class="workspace leave-workspace" aria-labelledby="leave-page-title">
-      <h1 class="visually-hidden" id="leave-page-title"><?= $isAdmin ? 'Nghỉ &amp; yêu cầu' : 'Yêu cầu của tôi' ?></h1>
+      <h1 class="visually-hidden" id="leave-page-title"><?= $isAdmin ? 'Nghỉ &amp; yêu cầu' : 'Nghỉ' ?></h1>
       <div class="leave-toolbar">
         <nav class="leave-tabs" aria-label="Nghỉ và yêu cầu">
           <?php foreach ($items as $key => $label): ?>
@@ -72,12 +52,16 @@ ksort($holidays);
           <?php endforeach; ?>
         </nav>
         <?php if ($available && $tab !== 'requests'): ?>
-          <form method="get" action="/" class="leave-year" aria-label="Chọn năm">
+          <form method="get" data-auto-filter action="/" class="leave-year" aria-label="Chọn năm">
             <input type="hidden" name="action" value="leave">
             <input type="hidden" name="tab" value="<?= $h($tab) ?>">
             <label for="leave-year" class="visually-hidden">Năm</label>
-            <input id="leave-year" type="number" name="year" min="2020" max="2100" value="<?= $h($year) ?>" step="1" required>
-            <button type="submit" class="button button--secondary">Xem</button>
+            <select id="leave-year" name="year" required>
+              <?php for ($optionYear = 2099; $optionYear >= 2020; --$optionYear): ?>
+                <option value="<?= $optionYear ?>"<?= $optionYear === $year ? ' selected' : '' ?>><?= $optionYear ?></option>
+              <?php endfor; ?>
+            </select>
+            <noscript><button type="submit" class="button button--secondary">Xem</button></noscript>
           </form>
         <?php endif; ?>
       </div>
@@ -117,76 +101,28 @@ ksort($holidays);
             </table></div><?php endif; ?>
           </section>
 
-        <?php elseif ($tab === 'leave'): ?>
-          <?php if ($isAdmin): ?>
-          <section class="workspace-section leave-panel" aria-labelledby="grant-leave">
-            <h2 id="grant-leave">Tính phép năm</h2>
-            <form method="post" action="<?= $h($current) ?>" class="leave-form-grid annual-grid" id="annual-form">
-              <?php $hidden('quota_calculate'); ?><input type="hidden" name="year" value="<?= $h($year) ?>">
-              <label>Nhân viên <select name="employee" id="annual-employee" required>
-                <?php foreach ($employees as $id => $name): $inputs = $annualInput($id); ?>
-                  <option value="<?= $h($id) ?>" data-hired-on="<?= $h($inputs['hired_on']) ?>"
-                    data-base-days="<?= $h($inputs['base_days']) ?>" data-months="<?= $h($inputs['eligible_months']) ?>"
-                    data-as-of="<?= $h($inputs['as_of']) ?>"><?= $h($name) ?></option>
-                <?php endforeach; ?>
-              </select></label>
-              <label>Ngày bắt đầu làm việc tại đơn vị
-                <input type="date" name="hired_on" value="<?= $h($firstAnnual['hired_on']) ?>" required>
-              </label>
-              <label>Mức phép cơ bản
-                <select name="base_days" required>
-                  <option value="12" <?= $firstAnnual['base_days'] === 12 ? 'selected' : '' ?>>12 ngày · Điều kiện bình thường</option>
-                  <option value="14" <?= $firstAnnual['base_days'] === 14 ? 'selected' : '' ?>>14 ngày · Nhóm áp dụng mức 14</option>
-                  <option value="16" <?= $firstAnnual['base_days'] === 16 ? 'selected' : '' ?>>16 ngày · Công việc đặc biệt nặng nhọc</option>
-                </select>
-              </label>
-              <label>Tháng đủ điều kiện
-                <input type="number" name="eligible_months" min="0" max="12" step="1" value="<?= $h($firstAnnual['eligible_months']) ?>" aria-describedby="eligible-help" required>
-              </label>
-              <label>Ngày chốt
-                <input type="date" name="as_of" min="<?= $h($year) ?>-01-01" max="<?= $h($year) ?>-12-31" value="<?= $h($firstAnnual['as_of']) ?>" required>
-              </label>
-              <div class="form-action"><button type="submit" class="button button--primary">Tính và lưu phép năm</button></div>
-              <details class="annual-help leave-wide" id="eligible-help">
-                <summary>Cách xác định tháng đủ điều kiện</summary>
-                <p>Với tháng làm việc chưa đủ, tính nếu số ngày làm việc cộng số ngày nghỉ hưởng lương đạt ít nhất 50% số ngày làm việc bình thường trong tháng. Quản trị xác nhận số tháng trước khi lưu.</p>
-              </details>
-            </form>
-          </section>
+        <?php elseif ($tab === 'leave' && $isAdmin): ?>
           <section class="workspace-section leave-panel" aria-labelledby="leave-list">
             <h2 id="leave-list">Số dư theo nhân viên</h2>
             <div class="table-scroll"><table class="data-table leave-table annual-balances">
-              <thead><tr><th scope="col">Nhân viên</th><th scope="col">Được cấp</th><th scope="col">Đã dùng</th><th scope="col">Còn lại</th></tr></thead>
-              <tbody><?php foreach ($employees as $id => $name): $b = $balances[$id] ?? ['quota'=>0,'used'=>0,'remaining'=>0]; $policy = $b['policy'] ?? null; ?>
+              <thead><tr><th scope="col">Nhân viên</th><th scope="col">Còn lại</th></tr></thead>
+              <tbody><?php foreach ($employees as $id => $name): $b = $balances[$id] ?? ['quota'=>0,'used'=>0,'remaining'=>0]; ?>
                 <tr>
                   <th scope="row">
                     <span><?= $h($name) ?></span>
-                    <span class="policy-detail"><?= $h($policySummary($policy)) ?></span>
-                    <?php if ($policy): ?><span class="policy-detail"><?= $h($policy['seniority_years']) ?> năm thâm niên · Chốt <?= $h($dateLabel((string)$policy['as_of'])) ?></span><?php endif; ?>
                   </th>
-                  <td class="numeric"><?= $h($dayNumber($b['quota'])) ?> ngày</td><td class="numeric"><?= $h($dayNumber($b['used'])) ?> ngày</td><td class="numeric"><strong><?= $h($dayNumber($b['remaining'])) ?> ngày</strong></td>
+                  <td class="numeric"><strong><?= $h($dayNumber($b['remaining'])) ?> ngày</strong></td>
                 </tr>
               <?php endforeach; ?></tbody>
             </table></div>
           </section>
-          <?php else: ?>
-            <section class="workspace-section leave-panel" aria-labelledby="my-leave">
-              <h2 id="my-leave">Số dư phép năm</h2>
-              <div class="leave-stats">
-                <?php foreach (['quota'=>'Được cấp','used'=>'Đã dùng','remaining'=>'Còn lại'] as $key => $label): ?>
-                  <div class="leave-stat <?= $key === 'remaining' ? 'stat-active' : '' ?>"><span><?= $h($label) ?></span><strong><?= $h($dayNumber($balance[$key])) ?> <small>ngày</small></strong></div>
-                <?php endforeach; ?>
-              </div>
-              <?php $policy = $balance['policy'] ?? null; ?>
-              <div class="policy-card">
-                <strong><?= $h($policySummary($policy)) ?></strong>
-                <?php if ($policy): ?><span class="policy-detail"><?= $h($policy['seniority_years']) ?> năm thâm niên · Chốt <?= $h($dateLabel((string)$policy['as_of'])) ?></span><?php endif; ?>
-              </div>
-              <p><a class="button button--primary" href="<?= $h($url('requests')) ?>#new-request">Gửi đơn nghỉ phép</a></p>
-            </section>
-          <?php endif; ?>
 
         <?php elseif ($tab === 'requests'): ?>
+          <?php if (!$isAdmin): ?>
+            <div class="workspace-section leave-panel">
+              <strong>Phép năm còn lại: <?= $h($dayNumber($balance['remaining'])) ?> ngày</strong>
+            </div>
+          <?php endif; ?>
           <?php if (!$isAdmin): ?>
             <section class="workspace-section leave-panel" id="new-request" aria-labelledby="create-request">
               <h2 id="create-request">Tạo yêu cầu</h2>

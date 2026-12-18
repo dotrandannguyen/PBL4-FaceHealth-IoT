@@ -1248,10 +1248,7 @@ h2 {
     margin-bottom: 12px;
 }
 
-.shift-bulk-form,
-.shift-copy-week-form {
-    padding-top: 4px;
-}
+.shift-bulk-form { padding-top: 4px; }
 
 .shift-employee-picker,
 .shift-weekday-picker {
@@ -1297,9 +1294,6 @@ h2 {
     gap: 10px 18px;
 }
 
-.shift-copy-week-form .field-hint {
-    margin: 10px 0 0;
-}
 
 .shift-edit-form {
     padding: 14px 0;

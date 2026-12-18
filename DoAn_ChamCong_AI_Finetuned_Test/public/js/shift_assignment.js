@@ -55,37 +55,6 @@
     employeeSearch.addEventListener('input', filterEmployees);
   }
 
-  const copyForm = document.getElementById('shift-copy-preview-form');
-  const copyPreview = document.getElementById('shift-copy-preview');
-  const sourceWeek = document.getElementById('source-week');
-  const targetWeek = document.getElementById('target-week');
-  if (copyForm && sourceWeek && targetWeek) {
-    const validateWeeks = (suggestNext = false) => {
-      const day = new Date(sourceWeek.value ? sourceWeek.value + 'T00:00:00Z' : NaN);
-      const parsed = !Number.isNaN(day.valueOf());
-      const monday = parsed && day.getUTCDay() === 1;
-      sourceWeek.setCustomValidity(parsed && !monday ? 'Chọn ngày thứ Hai của tuần nguồn.' : '');
-      if (!monday) {
-        targetWeek.setCustomValidity('');
-        return;
-      }
-      day.setUTCDate(day.getUTCDate() + 7);
-      const next = day.toISOString().slice(0, 10);
-      if (suggestNext) targetWeek.value = next;
-      targetWeek.setCustomValidity(targetWeek.value && targetWeek.value !== next ? 'Tuần đích phải là tuần ngay sau tuần nguồn.' : '');
-    };
-    const updateCopyPreview = (suggestNext = false) => {
-      validateWeeks(suggestNext);
-      if (copyPreview) {
-        copyPreview.hidden = sourceWeek.value !== sourceWeek.defaultValue || targetWeek.value !== targetWeek.defaultValue;
-      }
-    };
-    sourceWeek.addEventListener('input', () => updateCopyPreview());
-    sourceWeek.addEventListener('change', () => updateCopyPreview(true));
-    targetWeek.addEventListener('input', () => updateCopyPreview());
-    updateCopyPreview();
-  }
-
   const bulkSearch = document.getElementById('bulk-employee-search');
   const optionList = document.getElementById('bulk-employee-options');
   if (!bulkSearch || !optionList) return;

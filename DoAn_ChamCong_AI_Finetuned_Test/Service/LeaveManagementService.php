@@ -51,6 +51,17 @@ final class LeaveManagementService {
         if ($role==='employee'&&!isset($s['employees'][$emp])) throw new DomainException('Nhân viên không còn hoạt động.');
         foreach ($this->dao->holidays($from,$to) as $r) $s['holidays'][$r['Ngay']]=['name'=>$r['Ten']];
         foreach ($this->dao->annualPolicies($year,$scope) as $r) $s['leave_policies'][$year][(int)$r['MaNV']]=json_decode($r['ChinhSach'],true,512,JSON_THROW_ON_ERROR);
+        // The current year's demo policy grants every active employee the
+        // full allowance on registration. Historical policies stay untouched.
+        $today = $this->now()->format('Y-m-d');
+        if ($year === (int)substr($today, 0, 4)) {
+            $allowance = AnnualLeavePolicy::STANDARD_BASE_DAYS;
+            foreach (array_keys($s['employees']) as $id) {
+                $s['leave_policies'][$year][$id] = [
+                    'base_days'=>$allowance, 'quota'=>$allowance, 'quota_twelfths'=>$allowance*12,
+                ];
+            }
+        }
         foreach ($this->dao->requests($from,$to,$scope) as $r) {
             if (!isset($s['employees'][(int)$r['MaNV']])) continue;
             $s['requests'][]=['id'=>(int)$r['MaYeuCau'],'emp'=>(int)$r['MaNV'],'type'=>$r['Loai'],'status'=>$r['TrangThai'],'from'=>$r['TuNgay'],'to'=>$r['DenNgay']]+json_decode($r['DuLieu'],true,512,JSON_THROW_ON_ERROR);
@@ -143,7 +154,7 @@ final class LeaveManagementService {
         if (!self::available($this->db)) throw new DomainException('Cơ sở dữ liệu chưa cài đặt chức năng nghỉ phép.');
         if ($actor<1 || !in_array($role,['admin','employee'],true)) throw new DomainException('Bạn không có quyền thao tác này.');
         $action=self::value($p,'action');
-        $admins=['holiday_save','holiday_delete','quota_calculate','decide'];
+        $admins=['holiday_save','holiday_delete','decide'];
         $self=['request_send','request_cancel'];
         if (!in_array($action,$role==='admin'?$admins:$self,true)) throw new DomainException('Bạn không có quyền thao tác này.');
         $now=$this->now();
@@ -162,8 +173,6 @@ final class LeaveManagementService {
                 $target=(int)$source['MaNV']; $year=(int)substr((string)$source['TuNgay'],0,4);
             } elseif (in_array($action,['holiday_save','holiday_delete'],true)) {
                 $holidayDate=self::value($p,'date');$year=(int)substr($holidayDate,0,4);
-            } elseif ($action==='quota_calculate') {
-                $target=(int)self::value($p,'employee'); $year=(int)self::value($p,'year');
             } elseif (self::value($p,'type')==='correction') {
                 $sid=(int)self::value($p,'shift_id');
                 $workDate=$this->dao->assignmentDate($sid,$emp);
@@ -186,9 +195,6 @@ final class LeaveManagementService {
                 $this->dao->saveHoliday($holidayDate,$s['holidays'][$holidayDate]['name'],$actor,$now->format('Y-m-d H:i:s'));
             } elseif ($action==='holiday_delete') {
                 $this->dao->deleteHoliday($holidayDate);
-            } elseif ($action==='quota_calculate') {
-                $policy=$s['leave_policies'][$year][$target]; $policy['actor']='Quản trị #'.$actor; $policy['actor_id']=$actor;
-                $this->dao->savePolicy($target,$year,self::json($policy),$actor,$now->format('Y-m-d H:i:s'));
             } elseif ($action==='request_send') {
                 $r=$s['requests'][array_key_last($s['requests'])];
                 if ($r['type']==='correction') {

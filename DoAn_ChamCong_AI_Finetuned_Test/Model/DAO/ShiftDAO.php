@@ -390,48 +390,6 @@ final class ShiftDAO
         } catch(Throwable $x){if($pdo->inTransaction())$pdo->rollBack();throw $x;}
     }
 
-    public function copyWeek(string $sourceWeek, string $targetWeek, bool $keepOccupiedDays = false): array
-    {
-        $pdo=$this->connection(); $active=Database::activeEmployeePredicate('NV',$pdo); $lockSuffix=$pdo->getAttribute(PDO::ATTR_DRIVER_NAME)==='mysql'?' FOR UPDATE':''; $pdo->beginTransaction();
-        try {
-            $sourceEnd=(new DateTimeImmutable($sourceWeek))->modify('+6 days')->format('Y-m-d');
-            $q=$pdo->prepare("SELECT PCN.MaNV,PCN.MaCa,PCN.NgayLamViec FROM PhanCaNhanVien PCN JOIN NhanVien NV ON NV.MaNV=PCN.MaNV AND {$active} WHERE PCN.NgayLamViec BETWEEN :start_date AND :end_date ORDER BY PCN.NgayLamViec,PCN.MaNV,PCN.MaCa".$lockSuffix);
-            $q->execute(['start_date'=>$sourceWeek,'end_date'=>$sourceEnd]); $rows=$q->fetchAll();
-            if(!$rows){$pdo->commit();return ['processed'=>0,'created'=>0,'updated'=>0,'skipped'=>0];}
-            $ids=array_values(array_unique(array_map(static fn($r)=>(int)$r['MaCa'],$rows))); $this->requireActiveShifts($pdo,$ids);
-            $employees=array_values(array_unique(array_map(static fn($r)=>(int)$r['MaNV'],$rows))); $this->requireEmployees($pdo,$employees);
-            $occupied = [];
-            if ($keepOccupiedDays) {
-                $targetEnd = (new DateTimeImmutable($targetWeek))->modify('+6 days')->format('Y-m-d');
-                $existing = $pdo->prepare('SELECT MaNV, NgayLamViec FROM PhanCaNhanVien WHERE NgayLamViec BETWEEN :start_date AND :end_date' . $lockSuffix);
-                $existing->execute(['start_date' => $targetWeek, 'end_date' => $targetEnd]);
-                foreach ($existing->fetchAll(PDO::FETCH_ASSOC) as $entry) {
-                    $occupied[(int)$entry['MaNV']][(string)$entry['NgayLamViec']] = true;
-                }
-            }
-            $find=$pdo->prepare('SELECT MaPhanCa FROM PhanCaNhanVien WHERE MaNV=:employee_id AND MaCa=:shift_id AND NgayLamViec=:work_date'.$lockSuffix);
-            $type=$this->shiftTypeExpression($pdo); $getShift=$pdo->prepare("SELECT MaCa,GioBatDau,GioKetThuc,{$type} AS LoaiCa FROM CaLamViec WHERE MaCa=:id");
-            $insert=$pdo->prepare('INSERT INTO PhanCaNhanVien(MaNV,MaCa,NgayLamViec) VALUES(:employee_id,:shift_id,:work_date)');
-            $r=['processed'=>0,'created'=>0,'updated'=>0,'skipped'=>0];
-            foreach($rows as $row) {
-                $offset=(int)(new DateTimeImmutable($sourceWeek))->diff(new DateTimeImmutable((string)$row['NgayLamViec']))->days;
-                $date=(new DateTimeImmutable($targetWeek))->modify('+'.$offset.' days')->format('Y-m-d'); $employee=(int)$row['MaNV']; $shiftId=(int)$row['MaCa']; $r['processed']++;
-                if (isset($occupied[$employee][$date])) { $r['skipped']++; continue; }
-                $find->execute(['employee_id'=>$employee,'shift_id'=>$shiftId,'work_date'=>$date]);
-                if($find->fetchColumn()!==false){$r['skipped']++;continue;}
-                $this->requireMultiShiftSchema($pdo);
-                $getShift->execute(['id'=>$shiftId]); $shift=$getShift->fetch();
-                if(!$shift) throw new InvalidArgumentException('Không tìm thấy ca nguồn để sao chép.');
-                if (LeaveSchedulePolicy::forDay($pdo, $employee, $date, (string)$shift['LoaiCa']) !== null) {$r['skipped']++; continue;}
-                $extendOpenSession=$this->assertCanAddShift($pdo,$employee,$shift,$date); $this->assertNoScheduleOverlap($pdo,$employee,$shift,$date);
-                $insert->execute(['employee_id'=>$employee,'shift_id'=>$shiftId,'work_date'=>$date]);
-                if($extendOpenSession&&!$this->extendOpenWorkSession($pdo,$employee,(int)$pdo->lastInsertId()))throw new InvalidArgumentException('Không thể gộp ca tăng ca vào phiên đang mở; thao tác copy tuần đã được rollback.');
-                $r['created']++;
-            }
-            $pdo->commit(); return $r;
-        } catch(Throwable $x){if($pdo->inTransaction())$pdo->rollBack();throw $x;}
-    }
-
         private function hasShiftTypeColumn(PDO $pdo): bool
     {
         if($pdo->getAttribute(PDO::ATTR_DRIVER_NAME)==='sqlite'){

@@ -16,9 +16,9 @@ test('shift page separates assignment and shift management without duplicate tab
     assert.ok(view.includes("$shiftTab === 'shifts'"));
     assert.ok(view.includes('<h1 class="visually-hidden">'));
     assert.equal(view.includes('class="shift-page-title"'), false);
-    assert.ok(view.includes('<h2 class="visually-hidden">Danh mục ca làm việc</h2>'));
-    assert.ok(view.includes('<?= count($allShifts) ?> ca'));
-    for (const route of ['action=assign_shift', 'action=bulk_assign_shift', 'action=copy_week_shifts',
+    assert.ok(view.includes('<h2>Danh sách ca'));
+    assert.ok(view.includes('(<?= count($allShifts) ?>)'));
+    for (const route of ['action=assign_shift', 'action=bulk_assign_shift',
         'action=unassign_shift', 'action=create_shift', 'action=update_shift', 'action=delete_shift']) {
         assert.ok(view.includes(route), route);
     }
@@ -29,7 +29,7 @@ test('shift page separates assignment and shift management without duplicate tab
 test('admin identity and logout stay inside the sidebar footer', () => {
     const header = read('View/layouts/header.php');
     assert.equal(header.includes('topbar-breadcrumb'), false);
-    assert.equal((header.match(/class="topbar-page-title"/g) || []).length, 1);
+    assert.equal((header.match(/class="topbar-page-title"/g) || []).length, 0);
     assert.ok(header.includes('<strong>Chấm công AI</strong>'));
     assert.equal(header.includes('PBL4</strong>'), false);
     assert.equal(header.includes('Môi trường thử nghiệm'), false);
@@ -49,7 +49,7 @@ test('admin pages keep one main heading and use accessible headings for tabbed l
     const attendance = read('View/attendance/index.php');
     assert.ok(monitoring.includes('<h1 class="visually-hidden" id="health-page-title">Sức khỏe</h1>'));
     assert.ok(employees.includes('<h1 class="visually-hidden" id="employee-list-title">'));
-    assert.ok(dashboard.includes('<h1 id="overview-title">Tổng quan chấm công</h1>'));
+    assert.ok(dashboard.includes('<h1 class="visually-hidden" id="overview-title">Tổng quan chấm công</h1>'));
     assert.equal((attendance.match(/id="attendance-page-title"/g) || []).length, 1);
     assert.match(attendance, /\$scanTab \? 'Lịch sử quét thất bại' : 'Bảng chấm công'/);
 });

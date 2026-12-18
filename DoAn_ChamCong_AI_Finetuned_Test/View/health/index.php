@@ -17,7 +17,7 @@ $healthPageUrl = static function (int $targetPage) use ($baseQuery): string {
     <section class="workspace" aria-label="Lịch sử sức khỏe nhân viên">
         <h1 class="visually-hidden" id="health-page-title">Sức khỏe</h1>
         <?php if ($error !== null): ?><div class="notice notice--error" role="alert"><?= $h($error) ?></div><?php endif; ?>
-        <form class="workspace-filters" method="get" action="/">
+        <form class="workspace-filters" method="get" data-auto-filter action="/">
             <input type="hidden" name="action" value="monitoring">
             <div class="filter-grid monitoring-filter-grid">
                 <div class="form-field"><label for="monitoring-from">Từ ngày</label><input id="monitoring-from" type="date" name="from_date" value="<?= $h($filters['from_date']) ?>"><?php if (isset($errors['from_date'])): ?><p class="field-error"><?= $h($errors['from_date']) ?></p><?php endif; ?></div>
@@ -33,12 +33,15 @@ $healthPageUrl = static function (int $targetPage) use ($baseQuery): string {
                     <?php if (isset($errors['employee_id'])): ?><p class="field-error"><?= $h($errors['employee_id']) ?></p><?php endif; ?>
                 </div>
                 <div class="form-field"><label for="monitoring-keyword">Mã hoặc họ tên</label><input id="monitoring-keyword" type="search" name="keyword" maxlength="100" value="<?= $h($filters['keyword']) ?>" placeholder="Tìm mã hoặc họ tên"><?php if (isset($errors['keyword'])): ?><p class="field-error"><?= $h($errors['keyword']) ?></p><?php endif; ?></div>
+                <div class="monitoring-filter-reset">
+                    <noscript><button class="button button--primary button--small" type="submit">Lọc</button></noscript>
+                    <a class="button button--secondary button--small" href="/?action=monitoring">Xóa lọc</a>
+                </div>
             </div>
             <?php if (isset($errors['date_range'])): ?><p class="field-error" role="alert"><?= $h($errors['date_range']) ?></p><?php endif; ?>
-            <div class="workspace-filter-actions">
+            <div class="workspace-filter-actions monitoring-page-size-row">
                 <label for="monitoring-page-size">Số dòng<select id="monitoring-page-size" name="per_page"><?php foreach ([5, 10, 20, 50] as $size): ?><option value="<?= $size ?>" <?= $size === $pageSize ? 'selected' : '' ?>><?= $size ?></option><?php endforeach; ?></select></label>
-                <button class="button button--primary button--small" type="submit">Lọc</button>
-                <a class="button button--secondary button--small" href="/?action=monitoring">Xóa lọc</a>
+
             </div>
         </form>
 

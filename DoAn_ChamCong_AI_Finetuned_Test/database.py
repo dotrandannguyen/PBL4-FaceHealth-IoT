@@ -809,47 +809,6 @@ def bulk_assign_shifts(employee_ids, shift_id, work_dates):
         conn.close()
 
 
-def copy_week_shifts(source_week, target_week):
-    from datetime import date, timedelta
-    source_start = date.fromisoformat(source_week)
-    target_start = date.fromisoformat(target_week)
-    conn = get_connection()
-    try:
-        cursor = conn.cursor()
-        rows = cursor.execute("""
-            SELECT PCN.MaNV, PCN.MaCa, PCN.NgayLamViec
-            FROM dbo.PhanCaNhanVien PCN WITH (UPDLOCK,HOLDLOCK)
-            INNER JOIN dbo.NhanVien NV ON NV.MaNV=PCN.MaNV AND ISNULL(NV.DaXoa,0)=0
-            WHERE PCN.NgayLamViec BETWEEN ? AND ? ORDER BY PCN.NgayLamViec,PCN.MaNV
-        """, (source_start, source_start + timedelta(days=6))).fetchall()
-        result = {"processed": 0, "created": 0, "updated": 0, "skipped": 0}
-        for ma_nv, ma_ca, work_date in rows:
-            target_date = target_start + (work_date - source_start)
-            _require_active_shift(cursor, int(ma_ca))
-            existing = cursor.execute("""
-                SELECT MaPhanCa,MaCa FROM dbo.PhanCaNhanVien WITH (UPDLOCK,HOLDLOCK)
-                WHERE MaNV=? AND NgayLamViec=?
-            """, (ma_nv, target_date)).fetchone()
-            result["processed"] += 1
-            if existing is not None and int(existing[1]) == int(ma_ca):
-                result["skipped"] += 1
-                continue
-            _assert_employee_shift_allowed(cursor, int(ma_nv), target_date)
-            if existing is None:
-                cursor.execute("INSERT INTO dbo.PhanCaNhanVien(MaNV,MaCa,NgayLamViec) VALUES(?,?,?)", (ma_nv, ma_ca, target_date))
-                result["created"] += 1
-            else:
-                cursor.execute("UPDATE dbo.PhanCaNhanVien SET MaCa=? WHERE MaPhanCa=?", (ma_ca, existing[0]))
-                result["updated"] += 1
-        conn.commit()
-        return result
-    except Exception:
-        conn.rollback()
-        raise
-    finally:
-        conn.close()
-
-
 def unassign_shift_transactional(assignment_id):
     conn = get_connection()
     try:

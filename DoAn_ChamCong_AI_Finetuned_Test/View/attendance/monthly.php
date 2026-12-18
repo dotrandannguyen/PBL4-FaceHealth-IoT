@@ -6,7 +6,7 @@ $csvUrl = '/?' . http_build_query(['action' => 'monthly_attendance', 'month' => 
 <main class="page-container">
     <section class="workspace" aria-labelledby="monthly-attendance-heading">
         <h1 class="visually-hidden" id="monthly-attendance-heading">Tổng hợp công tháng</h1>
-        <form class="workspace-filters" method="get" action="/">
+        <form class="workspace-filters monthly-attendance-filters" method="get" data-auto-filter action="/">
             <input type="hidden" name="action" value="monthly_attendance">
             <label for="admin-work-month">Tháng/Năm
                 <input type="month" id="admin-work-month" name="month" value="<?= $h($month) ?>" required>
@@ -19,7 +19,7 @@ $csvUrl = '/?' . http_build_query(['action' => 'monthly_attendance', 'month' => 
                     <?php endforeach; ?>
                 </select>
             </label>
-            <button class="button button--primary button--small" type="submit">Xem tổng hợp</button>
+            <noscript><button class="button button--primary button--small" type="submit">Xem tổng hợp</button></noscript>
             <?php if ($errors === [] && $report !== []): ?><a class="button button--secondary button--small" href="<?= $h($csvUrl) ?>">Xuất CSV</a><?php endif; ?>
         </form>
         <?php if ($errors !== []): ?>

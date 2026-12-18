@@ -22,7 +22,11 @@ import numpy as np
 from flask import Flask, jsonify, request, Response
 
 import face_engine
-from ai1_standalone_core.ai1_adapter import validate_enrollment_frame, validate_enrollment_pose_frame
+from ai1_standalone_core.ai1_adapter import (
+    select_primary_face,
+    validate_enrollment_frame,
+    validate_enrollment_pose_frame,
+)
 from ai1_standalone_core.config import (
     GUIDED_POSE_STABLE_FRAMES,
     GUIDED_POSE_TIMEOUT_SECONDS,
@@ -65,6 +69,15 @@ MAX_RECOGNITION_IMAGE_BYTES = 2 * 1024 * 1024
 ENROLLMENT_SESSION_TTL_SECONDS = 600
 DEFAULT_RECOGNITION_SESSION_TIMEOUT_SECONDS = 20.0
 MAX_RECOGNITION_SESSION_TIMEOUT_SECONDS = 60.0
+ATTENDANCE_PRIMARY_FACE_MIN_AREA_RATIO = 2.0
+
+
+def _ai_progress(message, level="INFO"):
+    """Progress output must not interrupt a live camera session on log I/O errors."""
+    try:
+        log_event("AI1", level, message)
+    except OSError:
+        logging.getLogger("ai1").warning("Could not write an AI progress event.")
 
 
 def _recognition_session_timeout_seconds():
@@ -83,25 +96,35 @@ def _recognition_session_timeout_seconds():
     return min(MAX_RECOGNITION_SESSION_TIMEOUT_SECONDS, max(8.5, configured))
 
 
-def _face_bbox_area(face):
-    bbox = face.get("bbox")
-    if bbox is None or len(bbox) != 4:
-        return 0.0
-    width = max(0.0, float(bbox[2]) - float(bbox[0]))
-    height = max(0.0, float(bbox[3]) - float(bbox[1]))
-    return width * height
+def _select_attendance_face(frame, faces):
+    """Keep single-face behavior; accept a crowd frame only with a clear subject."""
+    if not faces:
+        raise RuntimeError("NO_FACE")
+    if len(faces) == 1:
+        return faces[0]
 
+    height, width = frame.shape[:2]
+    for candidate in faces:
+        try:
+            box = np.asarray(candidate["bbox"], dtype=np.float64)
+        except (KeyError, TypeError, ValueError):
+            raise RuntimeError("MULTIPLE_FACES") from None
+        if (box.shape != (4,) or not np.all(np.isfinite(box))
+                or box[2] <= box[0] or box[3] <= box[1]):
+            raise RuntimeError("MULTIPLE_FACES")
+    face, _, dominant, _ = select_primary_face(
+        faces, min_area_ratio=ATTENDANCE_PRIMARY_FACE_MIN_AREA_RATIO,
+    )
+    if not dominant or face is None:
+        raise RuntimeError("MULTIPLE_FACES")
 
-def _select_foreground_faces(faces, min_area_ratio=2.0):
-    """Ignore tiny distant background faces when one foreground subject clearly dominates."""
-    if not faces or len(faces) <= 1:
-        return faces
-    ranked = sorted(faces, key=_face_bbox_area, reverse=True)
-    largest_area = _face_bbox_area(ranked[0])
-    second_area = _face_bbox_area(ranked[1])
-    if largest_area > 0.0 and (second_area <= 0.0 or largest_area >= second_area * float(min_area_ratio)):
-        return [ranked[0]]
-    return ranked
+    x1, y1, x2, y2 = face["bbox"]
+    center_x, center_y = (x1 + x2) * 0.5, (y1 + y2) * 0.5
+    # Do not choose a large face passing on the edge over the kiosk subject.
+    if not (0.25 * width <= center_x <= 0.75 * width
+            and 0.20 * height <= center_y <= 0.80 * height):
+        raise RuntimeError("MULTIPLE_FACES")
+    return face
 
 
 def _face_sharpness(frame, bbox):
@@ -574,6 +597,7 @@ class AIRuntime:
             }
             self._enrollment_sessions[session_id] = record
             self._active_enrollment_session = session_id
+            _ai_progress("Đăng ký khuôn mặt tự động: bắt đầu lấy 5 hướng.")
             record["future"] = self._enrollment_pool.submit(self._run_enrollment_session, session_id)
             return self._enrollment_session_summary(record)
 
@@ -627,6 +651,7 @@ class AIRuntime:
             }
             self._enrollment_sessions[session_id] = record
             self._active_enrollment_session = session_id
+            _ai_progress("Đăng ký khuôn mặt thủ công: bắt đầu.")
             return self._enrollment_session_summary(record)
 
     def get_enrollment_session(self, session_id):
@@ -674,6 +699,8 @@ class AIRuntime:
             record["updated_at"] = time.time()
             if self._active_enrollment_session == session_id:
                 self._active_enrollment_session = None
+            _ai_progress("Đăng ký khuôn mặt: đã hủy." if cancelled
+                         else "Đăng ký khuôn mặt: đã xác nhận lưu mẫu.")
             return self._enrollment_session_summary(record)
 
     @staticmethod
@@ -968,7 +995,10 @@ class AIRuntime:
                             return
                         record["samples"].append(sample)
                         captured = len(record["samples"])
+                    _ai_progress(f"Đăng ký khuôn mặt: đạt mẫu {captured}/{len(GUIDED_POSES)} ({POSE_LABELS[expected_pose]}).")
                     next_pose = GUIDED_POSES[captured] if captured < len(GUIDED_POSES) else None
+                    if next_pose is None:
+                        _ai_progress("Đăng ký khuôn mặt: đủ mẫu, chờ xác nhận lưu.")
                     tracker.capture_result(True, next_pose=next_pose, now=now, embedding=embedding)
                     expected_pose = next_pose
                     state = "AWAITING_CONFIRMATION" if next_pose is None else "ENROLLING"
@@ -1096,6 +1126,7 @@ class AIRuntime:
             max_frame_age = float(os.getenv("AI1_ESP32_STALE_SECONDS", "2.0")) if is_esp32 else 0.75
             min_sharpness = 12.0 if is_esp32 else 20.0
 
+            _ai_progress("Nhận diện khuôn mặt: bắt đầu lấy 3 khung hình.")
             for index in range(3):
                 if not self._recognition_session_running(session_id):
                     raise RuntimeError("SESSION_ABORTED")
@@ -1116,12 +1147,10 @@ class AIRuntime:
                     raise RuntimeError("STALE_FRAME" if failure is None else "CAMERA_TIMEOUT")
 
                 raw, frame, last_sequence, last_capture_time = packet
-                faces = _select_foreground_faces(self.engine.detect_embeddings(frame))
+                faces = self.engine.detect_embeddings(frame)
                 if not self._recognition_session_running(session_id):
                     raise RuntimeError("SESSION_ABORTED")
-                if len(faces) != 1:
-                    raise RuntimeError("NO_FACE" if len(faces) == 0 else "MULTIPLE_FACES")
-                face = faces[0]
+                face = _select_attendance_face(frame, faces)
                 embedding = normalize_embedding(face.get("embedding"))
                 if embedding.shape != (EMBEDDING_DIMENSIONS,):
                     raise RuntimeError("INVALID_EMBEDDING")
@@ -1140,6 +1169,7 @@ class AIRuntime:
                     progress=f"{len(captured)}/3",
                 )
 
+            _ai_progress("Nhận diện khuôn mặt: đủ 3 khung, kiểm tra cùng người và đối chiếu mẫu.")
             self._update_recognition_session(session_id, state="PROCESSING")
             consistency_threshold = _temporal_consistency_threshold()
             similarities = []
@@ -1229,13 +1259,12 @@ class AIRuntime:
             "Không nhận diện được danh tính." if outcome == "UNKNOWN" else
             "Phiên nhận diện cần thử lại."
         )
-        log_event(
-            "AI1",
-            "INFO" if outcome == "MATCH" else "WARN",
-            label,
-            event_key=f"recognition-{outcome}",
-            cooldown_seconds=15,
-        )
+        allowed_reasons = {"NO_FACE", "MULTIPLE_FACES", "BLUR", "INCONSISTENT_FACES",
+                           "TIMEOUT", "STALE_FRAME", "CAMERA_TIMEOUT", "MODEL_UNAVAILABLE",
+                           "GALLERY_UNAVAILABLE", "INVALID_EMBEDDING"}
+        suffix = f" ({reason})" if reason in allowed_reasons else ""
+        _ai_progress(f"{label} {outcome}{suffix} | khung={int(captured_frames)}/3",
+                     "INFO" if outcome == "MATCH" else "WARN")
         logging.getLogger("ai1.recognition").debug(
             "Recognition session completed; outcome=%s frames=%s latency_ms=%s",
             outcome,
@@ -1590,6 +1619,11 @@ def capture_enrollment():
     try:
         frame, jpeg, expected_pose, reference = _read_enrollment_request()
         result = runtime.capture_enrollment_sample(frame, jpeg, expected_pose, reference)
+        pose_name = POSE_LABELS.get(expected_pose, "hướng đã chọn")
+        if result["success"]:
+            _ai_progress(f"Đăng ký thủ công: đạt mẫu {pose_name}.")
+        else:
+            _ai_progress(f"Đăng ký thủ công: mẫu {pose_name} chưa đạt, cần chụp lại.", "WARN")
         return jsonify(result), 200 if result["success"] else 409
     except ValueError as exc:
         return jsonify({"success": False, "message": str(exc)}), 400

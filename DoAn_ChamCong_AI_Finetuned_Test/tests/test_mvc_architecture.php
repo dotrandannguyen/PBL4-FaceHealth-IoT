@@ -35,7 +35,7 @@ foreach ($views as $view) {
 }
 $requiredBusinessMethods = [
     EmployeeBO::class => ['createEmployeeWithAccount', 'updateEmployeeAccount', 'softDelete', 'restore', 'deleteIfUnreferenced'],
-    ShiftBO::class => ['saveAssignment', 'bulkAssign', 'copyWeek', 'updateAssignmentShift', 'unassignAssignment'],
+    ShiftBO::class => ['saveAssignment', 'bulkAssign', 'updateAssignmentShift', 'unassignAssignment'],
     FaceEmbeddingBO::class => ['replaceByEmployee'],
     ScanHistoryBO::class => ['create', 'createUnlessRecentDuplicate'],
 ];

@@ -4,6 +4,8 @@ Hệ thống quản lý ca làm, chấm công nhận diện khuôn mặt và tí
 
 ## Chạy trên Windows
 
+Web dùng Apache/PHP của XAMPP trên `127.0.0.1:8081`; launcher tự mở một phiên riêng, không cần mở thêm Apache từ bảng điều khiển XAMPP. Cấu hình Apache mặc định của XAMPP không bị sửa. AI và camera vẫn chạy bằng Python. Apache tiếp tục ghi log theo cấu hình của Apache.
+
 1. Cài Python, XAMPP và Git LFS; lấy mô hình bằng lệnh git lfs pull.
 2. Cài thư viện và cấu hình MariaDB theo [hướng dẫn ứng dụng](DoAn_ChamCong_AI_Finetuned_Test/README.md). Tự tạo .env từ .env.example; không đưa .env lên Git.
 3. Từ thư mục gốc repo, chạy:
@@ -12,7 +14,7 @@ Hệ thống quản lý ca làm, chấm công nhận diện khuôn mặt và tí
 python run_pbl4.py
 ~~~
 
-Lệnh mở web và hiện log gốc theo từng dịch vụ. Nhấn Ctrl+C để ngừng xem log. Có thể dùng START_PBL4.bat nếu muốn khởi động ẩn.
+Khi khởi động mới, Camera và AI có cửa sổ Python riêng, dùng đầu ra do từng chương trình tự in. Các dịch vụ đang chạy không bị khởi động lại. Có thể dùng START_PBL4.bat nếu muốn khởi động ẩn.
 
 ## Nội dung
 

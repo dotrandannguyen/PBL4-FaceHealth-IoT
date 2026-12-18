@@ -11,7 +11,7 @@ $scanPaginationQuery = [
 $scanPageUrl = static fn(int $targetPage): string => '/?' . http_build_query($scanPaginationQuery + ['page' => $targetPage]);
 $h = static fn(mixed $value): string => htmlspecialchars((string)($value ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 ?>
-<form class="workspace-filters attendance-workspace-filters" method="get" action="/">
+<form class="workspace-filters attendance-workspace-filters" method="get" data-auto-filter action="/">
     <input type="hidden" name="action" value="attendance">
     <input type="hidden" name="tab" value="scan_history">
     <div class="filter-grid attendance-filter-grid">
@@ -64,7 +64,7 @@ $h = static fn(mixed $value): string => htmlspecialchars((string)($value ?? ''),
     </div>
     <?php if (isset($errors['page'])): ?><p class="field-error" role="alert"><?= $h($errors['page']) ?></p><?php endif; ?>
     <div class="workspace-filter-actions">
-        <button class="button button--primary button--small" type="submit">Lọc</button>
+        <noscript><button class="button button--primary button--small" type="submit">Lọc</button></noscript>
         <a class="button button--secondary button--small" href="/?action=attendance&amp;tab=scan_history">Xóa bộ lọc</a>
     </div>
 </form>

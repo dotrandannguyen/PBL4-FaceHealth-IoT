@@ -1,14 +1,4 @@
 (() => {
-  const annual = document.querySelector('#annual-form');
-  if (annual) {
-    annual.elements.employee.addEventListener('change', () => {
-      const selected = annual.elements.employee.selectedOptions[0];
-      annual.elements.hired_on.value = selected?.dataset.hiredOn || '';
-      annual.elements.base_days.value = selected?.dataset.baseDays || '12';
-      annual.elements.eligible_months.value = selected?.dataset.months || '';
-      annual.elements.as_of.value = selected?.dataset.asOf || '';
-    });
-  }
   const form = document.querySelector('#request-form');
   if (form) {
     const type = form.elements.type, from = form.elements.from, to = form.elements.to;

@@ -48,13 +48,11 @@ foreach ($weekly as $day) {
 }
 ?>
 <main class="page-container dashboard-page">
-    <section class="overview-banner" aria-labelledby="overview-title">
-        <div>
-            <time datetime="<?= $h($dashboard['date']) ?>"><?= $h($dateLabel) ?></time>
-            <h1 id="overview-title">Tổng quan chấm công</h1>
-        </div>
+    <h1 class="visually-hidden" id="overview-title">Tổng quan chấm công</h1>
+    <div class="overview-toolbar">
+        <time datetime="<?= $h($dashboard['date']) ?>"><?= $h($dateLabel) ?></time>
         <a class="button button--secondary overview-month-link" href="/?action=monthly_attendance">Xem công tháng <span aria-hidden="true">›</span></a>
-    </section>
+    </div>
     <?php if ($error !== null): ?><div class="notice notice--error" role="alert"><?= $h($error) ?></div><?php endif; ?>
     <section class="workspace dashboard-workspace" aria-label="Tổng quan chấm công">
         <div class="kpi-grid" aria-label="Thống kê chấm công ngày <?= $h($dateLabel) ?>">

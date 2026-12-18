@@ -24,7 +24,7 @@ $pageUrl = static fn(int $targetPage): string => '/?' . http_build_query($pagina
         <?php if ($scanTab): ?>
             <?php require __DIR__ . '/../partials/scan_history.php'; ?>
         <?php else: ?>
-        <form class="workspace-filters attendance-workspace-filters" method="get" action="/">
+        <form class="workspace-filters attendance-workspace-filters" method="get" data-auto-filter action="/">
             <input type="hidden" name="action" value="attendance">
             <div class="filter-grid attendance-filter-grid">
                 <div class="form-field">
@@ -77,7 +77,7 @@ $pageUrl = static fn(int $targetPage): string => '/?' . http_build_query($pagina
             </div>
             <?php if (isset($errors['date_range'])): ?><p class="field-error" role="alert"><?= htmlspecialchars($errors['date_range'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></p><?php endif; ?>
             <div class="workspace-filter-actions">
-                <button class="button button--primary button--small" type="submit">Lọc</button>
+                <noscript><button class="button button--primary button--small" type="submit">Lọc</button></noscript>
                 <a class="button button--secondary button--small" href="/?action=attendance">Xóa lọc</a>
             </div>
         </form>

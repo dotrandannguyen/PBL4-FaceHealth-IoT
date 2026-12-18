@@ -13,6 +13,8 @@ Copy `.env.example` to `.env` and set local credentials. The expected applicatio
 
 ## Start
 
+Web dùng Apache/PHP của XAMPP trên `127.0.0.1:8081`; launcher tự mở một phiên riêng, không cần mở thêm Apache từ bảng điều khiển XAMPP. Cấu hình Apache mặc định của XAMPP không bị sửa. AI và camera vẫn chạy bằng Python. Apache tiếp tục ghi log theo cấu hình của Apache.
+
 From PowerShell in this folder:
 
 ```powershell
@@ -35,7 +37,7 @@ Use the Python test suite under `tests/` and PHP checks under `tests/`. Camera a
 
 ### Chay PBL4 va xem log trong terminal (Windows)
 
-Tu thu muc goc cua repository, chay `python run_pbl4.py` sau khi cai XAMPP, Python va cau hinh `.env` cua ung dung. Lenh hien thi log goc cua cac dich vu trong cung terminal. `Ctrl+C` chi dung xem log, khong tat cac dich vu.
+Từ thư mục gốc repo, chạy `python run_pbl4.py`. Khi khởi động mới, Camera và AI mở hai cửa sổ Python riêng, không gom hoặc phát lại log. Apache và MySQL giữ chế độ chạy riêng. Ctrl+C trong cửa sổ Camera hoặc AI sẽ dừng chính tiến trình đó.
 
 ### Lịch nghỉ, phép năm và yêu cầu nhân viên
 

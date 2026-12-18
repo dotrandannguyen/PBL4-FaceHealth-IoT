@@ -264,22 +264,6 @@ def bulk_assign_shift(data):
         return {"status":"error","message":f"Phân ca hàng loạt đã rollback do lỗi: {exc}"}
 
 
-def copy_week_shift_assignments(data):
-    from datetime import date as _date, timedelta
-    try:
-        source=_date.fromisoformat(str(data.get("TuanNguon",""))); target=_date.fromisoformat(str(data.get("TuanDich","")))
-        if source.isoweekday()!=1 or target.isoweekday()!=1 or target!=source+timedelta(days=7): raise ValueError
-    except (TypeError,ValueError):
-        return {"status":"error","message":"Tuần nguồn và tuần đích phải là hai tuần liền nhau, cùng bắt đầu vào thứ Hai."}
-    try:
-        result=database.copy_week_shifts(source.isoformat(),target.isoformat())
-        return {"status":"success","message":"Đã sao chép lịch tuần.",**result}
-    except ValueError as exc:
-        return {"status":"error","message":str(exc)}
-    except Exception as exc:
-        return {"status":"error","message":f"Sao chép tuần đã rollback do lỗi: {exc}"}
-
-
 def unassign_shift_assignment(assignment_id):
     try:
         removed=database.unassign_shift_transactional(int(assignment_id))

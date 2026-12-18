@@ -1,7 +1,6 @@
 <?php
 declare(strict_types=1);
 
-/** Automatic attendance remains locked until the Fine-tuned profile is explicitly ready. */
 final class KioskModelPolicy
 {
     public static function allowsAutomaticAttendance(?string $manifestPath = null): bool
@@ -11,7 +10,20 @@ final class KioskModelPolicy
         }
         $raw = @file_get_contents($manifestPath ?? __DIR__ . '/../models/model_profiles.json');
         $manifest = is_string($raw) ? json_decode($raw, true) : null;
-        return ($manifest['attendance_writes_enabled'] ?? false) === true
-            && ($manifest['profiles']['finetuned']['threshold_status'] ?? '') === 'AI_READY_FOR_ATTENDANCE';
+        $status = $manifest['profiles']['finetuned']['threshold_status'] ?? '';
+        if (($manifest['attendance_writes_enabled'] ?? false) === true
+            && $status === 'AI_READY_FOR_ATTENDANCE') {
+            return true;
+        }
+
+        // Operator opt-in for this local clone. Do not mark model validation as passed.
+        return $status === 'PREVIEW_ONLY'
+            && getenv('PBL4_LOCAL_CAMERA_ATTENDANCE') === '1'
+            && getenv('APP_DB_WRITES_ENABLED') === '1'
+            && getenv('FACE_MODEL') === 'finetuned'
+            && getenv('MARIADB_HOST') === '127.0.0.1'
+            && getenv('MARIADB_DATABASE') === 'doan_chamcong_ai_finetuned_test'
+            && getenv('MARIADB_USER') === 'pbl4_finetuned_app'
+            && in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true);
     }
 }

@@ -48,3 +48,18 @@ Từ thư mục gốc repo, chạy `python run_pbl4.py`. Khi khởi động mớ
 - **Tổng hợp công tháng:** nghỉ chung và phép đã duyệt không tính vắng ca. Phân ca tăng ca ngày nghỉ vẫn chấm công nếu được phân.
 
 [Kiến trúc MVC](docs/KIEN_TRUC_MVC.md) mô tả luồng Controller → Service/BO → DAO và View.
+
+
+### Ghi chấm công tự động trên máy thử nghiệm Windows
+
+Mặc định màn hình chỉ xem kết quả nhận diện. Sau khi chạy được bản Fine-tuned bằng XAMPP, muốn thử cả nhận diện và lưu giờ công trên máy này thì chỉnh **tệp `.env` riêng của máy**:
+
+```ini
+FACE_MODEL=finetuned
+KIOSK_AUTO_PILOT_ENABLED=1
+PBL4_LOCAL_CAMERA_ATTENDANCE=1
+```
+
+Mở lại màn hình Chấm công qua `http://127.0.0.1:8081/?action=man-hinh-cham-cong`, rồi dùng nhân viên thử đã đăng ký khuôn mặt và được phân ca. Chế độ này chỉ hoạt động từ máy đang chạy web, với tài khoản MySQL của bản thử nghiệm. Khi thành công, kiểm tra giờ vào hoặc ra trong bảng Chấm công; việc hiện tên chưa chứng minh đã lưu giờ. Đặt lại `PBL4_LOCAL_CAMERA_ATTENDANCE=0` và tải lại trang để ngừng ghi tự động.
+
+Không đưa `.env`, ảnh, dữ liệu nhân viên hoặc bảng công lên Git. Cờ trên là lựa chọn thử ghi dữ liệu cục bộ, không chứng nhận độ chính xác AI trên camera thật và không bật chấm công từ máy khác qua mạng.

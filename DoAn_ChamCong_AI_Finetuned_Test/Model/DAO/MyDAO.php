@@ -166,10 +166,18 @@ final class MyDAO
     public function findHealth(int $employeeId): array
     {
         $statement = $this->pdo()->prepare(<<<'SQL'
-            SELECT NhipTim, SpO2, ThoiGian
-            FROM LichSuSucKhoe
-            WHERE MaNV = :employee_id
-            ORDER BY ThoiGian DESC, MaSK DESC
+            SELECT SK.NhipTim, SK.SpO2, SK.ThoiGian,
+                   (
+                       SELECT TT.MaBieuHien
+                       FROM LichSuTrangThai TT
+                       WHERE TT.MaNV = SK.MaNV
+                         AND ABS(TIMESTAMPDIFF(SECOND, TT.ThoiGian, SK.ThoiGian)) <= 90
+                       ORDER BY ABS(TIMESTAMPDIFF(SECOND, TT.ThoiGian, SK.ThoiGian)) ASC, TT.MaTT DESC
+                       LIMIT 1
+                   ) AS MaBieuHien
+            FROM LichSuSucKhoe SK
+            WHERE SK.MaNV = :employee_id
+            ORDER BY SK.ThoiGian DESC, SK.MaSK DESC
             LIMIT 30
             SQL);
         $statement->execute(['employee_id' => $employeeId]);

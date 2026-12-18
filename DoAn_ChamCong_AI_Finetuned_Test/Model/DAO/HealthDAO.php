@@ -35,6 +35,22 @@ final class HealthDAO
         return (int)$pdo->lastInsertId();
     }
 
+    /** Persist one AI2 fatigue/expression classification into LichSuTrangThai. */
+    public function insertFatigueStatus(int $employeeId, int $expressionId): int
+    {
+        $pdo = Database::getConnection();
+        $statement = $pdo->prepare(<<<'SQL'
+            INSERT INTO LichSuTrangThai (MaNV, MaBieuHien, ThoiGian)
+            VALUES (:employee_id, :expression_id, CURRENT_TIMESTAMP(3))
+            SQL);
+        $statement->execute([
+            'employee_id' => $employeeId,
+            'expression_id' => $expressionId,
+        ]);
+
+        return (int)$pdo->lastInsertId();
+    }
+
     /** @deprecated Use insertDeviceReading for operational sensor data. */
     public function insertDeviceTestReading(int $employeeId, int $heartRate, float $spo2): int
     {
@@ -69,7 +85,15 @@ final class HealthDAO
 
         $offset = ($page - 1) * $pageSize;
         $statement = $pdo->prepare(<<<SQL
-            SELECT SK.MaSK, SK.MaNV, NV.HoTen, SK.NhipTim, SK.SpO2, SK.ThoiGian
+            SELECT SK.MaSK, SK.MaNV, NV.HoTen, SK.NhipTim, SK.SpO2, SK.ThoiGian,
+                   (
+                       SELECT TT.MaBieuHien
+                       FROM LichSuTrangThai TT
+                       WHERE TT.MaNV = SK.MaNV
+                         AND ABS(TIMESTAMPDIFF(SECOND, TT.ThoiGian, SK.ThoiGian)) <= 90
+                       ORDER BY ABS(TIMESTAMPDIFF(SECOND, TT.ThoiGian, SK.ThoiGian)) ASC, TT.MaTT DESC
+                       LIMIT 1
+                   ) AS MaBieuHien
             {$fromSql}
             {$whereSql}
             ORDER BY SK.ThoiGian DESC, SK.MaSK DESC

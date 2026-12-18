@@ -9,6 +9,7 @@ import logging
 import os
 from pathlib import Path
 import re
+import subprocess
 import tempfile
 import threading
 import time
@@ -309,6 +310,94 @@ class GalleryUnavailableError(RuntimeError):
     """Recognition must not proceed with an old in-memory gallery."""
 
 
+class AI2FatigueWorker:
+    """Optional persistent AI2 v2 --stdio worker; fails open so AI1 is never blocked."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._proc = None
+
+    @property
+    def enabled(self):
+        return os.getenv("AI2_ENABLED", "0").strip() == "1"
+
+    def _config(self):
+        py = os.getenv("AI2_PYTHON", "").strip()
+        workdir = os.getenv("AI2_WORKDIR", "").strip()
+        model_cfg = os.getenv("AI2_MODEL_CONFIG", "").strip()
+        if not (py and workdir and model_cfg):
+            return None
+        if not (os.path.isfile(py) and os.path.isdir(workdir) and os.path.isfile(model_cfg)):
+            return None
+        is_esp32 = os.getenv("AI1_CAMERA_SOURCE", "webcam").strip().lower() in {"esp32", "esp32cam", "mjpeg"}
+        sharpness = "12" if is_esp32 else "20"
+        return py, workdir, model_cfg, sharpness
+
+    def _stop_locked(self):
+        proc = self._proc
+        self._proc = None
+        if proc is not None:
+            try:
+                proc.terminate()
+                proc.wait(timeout=1.5)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+
+    def _ensure_started_locked(self):
+        if self._proc is not None and self._proc.poll() is None:
+            return self._proc
+        self._stop_locked()
+        cfg = self._config()
+        if cfg is None:
+            return None
+        py, workdir, model_cfg, sharpness = cfg
+        cmd = [
+            py, "-B", "-m", "src.ai2_v2_infer",
+            "--model", model_cfg,
+            "--min-sharpness", sharpness,
+            "--stdio",
+        ]
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        self._proc = subprocess.Popen(
+            cmd,
+            cwd=workdir,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            encoding="utf-8",
+            bufsize=1,
+            creationflags=creationflags,
+        )
+        return self._proc
+
+    def predict_three(self, jpegs):
+        if not self.enabled or not jpegs or len(jpegs) != 3:
+            return None
+        line = json.dumps([base64.b64encode(raw).decode("ascii") for raw in jpegs], separators=(",", ":")) + "\n"
+        with self._lock:
+            for _attempt in range(2):
+                try:
+                    proc = self._ensure_started_locked()
+                    if proc is None or proc.stdin is None or proc.stdout is None:
+                        return None
+                    proc.stdin.write(line)
+                    proc.stdin.flush()
+                    reply = proc.stdout.readline()
+                    if not reply:
+                        self._stop_locked()
+                        continue
+                    parsed = json.loads(reply)
+                    return parsed if isinstance(parsed, dict) else None
+                except Exception:
+                    logging.getLogger("ai1.recognition").debug("Optional AI2 fatigue worker call failed.", exc_info=True)
+                    self._stop_locked()
+            return None
+
+
 class AIRuntime:
     def __init__(self):
         self.engine = face_engine.face_engine
@@ -328,6 +417,7 @@ class AIRuntime:
         self._enrollment_sessions = {}
         self._active_enrollment_session = None
         self._enrollment_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ai1-enrollment")
+        self._ai2_worker = AI2FatigueWorker()
 
     def initialize(self):
         """Initialize buffalo_l and load the PHP-owned face gallery into RAM."""
@@ -1202,6 +1292,21 @@ class AIRuntime:
                 "best_frame_jpeg": base64.b64encode(best["raw"]).decode("ascii"),
                 "latency_ms": (time.perf_counter() - started) * 1000.0,
             }
+            if recognized and len(captured) == 3 and self._ai2_worker.enabled:
+                fatigue = self._ai2_worker.predict_three([captured[0]["raw"], captured[1]["raw"], captured[2]["raw"]])
+                if isinstance(fatigue, dict):
+                    f_label = str(fatigue.get("label") or "Unknown")
+                    f_score = fatigue.get("fatigue_score")
+                    result["fatigue"] = {
+                        "label": f_label,
+                        "score": f_score,
+                        "reason": fatigue.get("reason"),
+                        "latency_ms": fatigue.get("latency_ms"),
+                    }
+                    vn_label = "Mệt mỏi" if f_label == "Fatigue" else ("Bình thường" if f_label == "Normal" else "Chưa rõ")
+                    score_txt = f"{float(f_score):.2f}" if isinstance(f_score, (int, float)) else "--"
+                    _ai_progress(f"AI2 đánh giá trạng thái: {vn_label} (score={score_txt}).",
+                                 "WARN" if f_label == "Fatigue" else "INFO")
             if not self._recognition_session_running(session_id):
                 raise RuntimeError("SESSION_ABORTED")
             try:

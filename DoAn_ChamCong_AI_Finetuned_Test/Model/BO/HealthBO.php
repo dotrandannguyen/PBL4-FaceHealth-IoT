@@ -26,5 +26,23 @@ final class HealthBO extends DataBO
         Database::assertFineTunedCloneConnection();
         return $this->dao->insertDeviceReading($employeeId, $heartRate, $spo2);
     }
+
+    /** Persist AI2 fatigue classification ('Normal' => 1, 'Fatigue' => 2) into LichSuTrangThai. */
+    public function recordFatigueStatus(int $employeeId, string $label): ?int
+    {
+        if ($employeeId < 1) {
+            return null;
+        }
+        $expressionId = match ($label) {
+            'Normal' => 1,
+            'Fatigue' => 2,
+            default => null,
+        };
+        if ($expressionId === null) {
+            return null;
+        }
+        Database::assertFineTunedCloneConnection();
+        return $this->dao->insertFatigueStatus($employeeId, $expressionId);
+    }
 }
 

@@ -232,6 +232,14 @@ final class KioskController
             'matched' => ($data['matched'] ?? false) === true,
             'ma_nv' => isset($data['ma_nv']) && is_int($data['ma_nv']) ? $data['ma_nv'] : null,
             'ho_ten' => is_string($data['ho_ten'] ?? null) ? $data['ho_ten'] : '',
+            'bpm' => isset($data['bpm']) && is_int($data['bpm']) ? $data['bpm'] : null,
+            'spo2' => isset($data['spo2']) && is_numeric($data['spo2']) ? (float)$data['spo2'] : null,
+            'health_status' => is_string($data['health_status'] ?? null) ? $data['health_status'] : '',
+            'fatigue_status' => is_string($data['fatigue_status'] ?? null) ? $data['fatigue_status'] : '',
+            'fatigue_label' => is_string($data['fatigue_label'] ?? null) ? $data['fatigue_label'] : '',
+            'attendance_action' => is_string($data['attendance_action'] ?? null) ? $data['attendance_action'] : '',
+            'attendance_message' => is_string($data['attendance_message'] ?? null) ? $data['attendance_message'] : '',
+            'shift_name' => is_string($data['shift_name'] ?? null) ? $data['shift_name'] : '',
             'age_seconds' => $age,
         ], 200);
     }

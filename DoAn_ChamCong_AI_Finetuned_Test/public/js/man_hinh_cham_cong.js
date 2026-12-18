@@ -328,11 +328,46 @@
                         handledTriggerId = triggerId;
                         if (payload.matched === true) {
                             const name = typeof payload.ho_ten === 'string' ? payload.ho_ten.trim() : '';
-                            const code = payload.ma_nv ? `Mã nhân viên: NV${String(payload.ma_nv).padStart(3, '0')}. Giữ tay để đo sức khỏe.` : 'Giữ tay để đo sức khỏe.';
+                            const code = payload.ma_nv ? `Mã nhân viên: NV${String(payload.ma_nv).padStart(3, '0')}. Giữ yên tay 5-6 giây để đo sức khỏe.` : 'Giữ yên tay 5-6 giây để đo sức khỏe.';
                             finish('preview', 'Đã nhận diện · Đang đo sức khỏe', code, name ? `Xin chào, ${name}!` : '');
                         } else {
-                            finish('error', 'Không nhận diện được', 'Vui lòng nhìn thẳng camera và đặt lại tay.');
+                            finish('error', 'Chưa nhận diện được khuôn mặt', 'Vui lòng nhìn thẳng camera và thử lại.');
                         }
+                    } else if (touchState === 'COMPLETED') {
+                        handledTriggerId = triggerId;
+                        const name = typeof payload.ho_ten === 'string' ? payload.ho_ten.trim() : '';
+                        const vitals = (typeof payload.bpm === 'number' && typeof payload.spo2 === 'number')
+                            ? `Nhịp tim: ${payload.bpm} BPM · SpO₂: ${Number(payload.spo2).toFixed(1)}%.`
+                            : '';
+                        const fatigueText = (typeof payload.fatigue_label === 'string' && payload.fatigue_label.trim())
+                            ? `Trạng thái: ${payload.fatigue_label.trim()}.`
+                            : '';
+                        const isWarning = payload.health_status === 'WARNING';
+                        const isFatigued = payload.fatigue_status === 'Fatigue';
+                        const attAction = String(payload.attendance_action || '');
+                        const attMsg = typeof payload.attendance_message === 'string' ? payload.attendance_message.trim() : '';
+                        const shiftPart = payload.shift_name ? ` (${payload.shift_name})` : '';
+                        let tone = 'success';
+                        let title = 'Hoàn tất đo sức khỏe';
+                        if (isWarning) {
+                            tone = 'error';
+                            title = isFatigued ? 'Cảnh báo mệt mỏi · Vui lòng nghỉ ngơi' : 'Cảnh báo sức khỏe chưa ổn định';
+                        } else if (attAction === 'CHECK_IN') {
+                            title = `Chấm công vào thành công${shiftPart}`;
+                        } else if (attAction === 'CHECK_OUT') {
+                            title = `Chấm công ra thành công${shiftPart}`;
+                        } else if (attAction === 'NO_SHIFT') {
+                            tone = 'error';
+                            title = 'Chưa có ca làm việc phù hợp';
+                        } else if (attAction === 'ALREADY_RECORDED') {
+                            tone = 'preview';
+                            title = 'Đã ghi nhận chấm công trước đó';
+                        }
+                        const detail = [attMsg, vitals, fatigueText].filter(Boolean).join(' ');
+                        const greeting = name
+                            ? (attAction === 'CHECK_OUT' ? `Hẹn gặp lại, ${name}!` : `Xin chào, ${name}!`)
+                            : '';
+                        finish(tone, title, detail, greeting);
                     }
                 } else if (!isActive && touchActive) {
                     touchActive = false;

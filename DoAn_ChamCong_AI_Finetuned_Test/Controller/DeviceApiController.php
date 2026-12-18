@@ -8,8 +8,12 @@ require_once __DIR__ . '/../Model/BO/DeviceIntegrationTestBO.php';
 require_once __DIR__ . '/../Model/Storage/CameraTestImageStore.php';
 require_once __DIR__ . '/../Model/BO/HealthBO.php';
 require_once __DIR__ . '/../Model/BO/FaceEmbeddingBO.php';
+require_once __DIR__ . '/../Model/BO/DeviceBO.php';
+require_once __DIR__ . '/../Model/BO/EmployeeBO.php';
 require_once __DIR__ . '/../Model/Database/Database.php';
 require_once __DIR__ . '/../Service/CameraFrameClient.php';
+require_once __DIR__ . '/../Service/AttendanceCameraBinding.php';
+require_once __DIR__ . '/../Service/AttendanceService.php';
 require_once __DIR__ . '/../Service/IoTHealthSessionStore.php';
 
 final class DeviceApiController
@@ -215,6 +219,7 @@ final class DeviceApiController
                     'ho_ten' => '',
                     'triggered_at' => time(),
                 ]);
+                OperationalLogger::record('IOT', 'WARN', sprintf('UNKNOWN | Chưa nhận diện được khuôn mặt (%s).', $retryReason));
                 $this->jsonResponse([
                     'ok' => true,
                     'matched' => false,
@@ -239,6 +244,7 @@ final class DeviceApiController
                     'ho_ten' => '',
                     'triggered_at' => time(),
                 ]);
+                OperationalLogger::record('IOT', 'WARN', 'UNKNOWN | Không nhận diện được nhân viên đã đăng ký.');
                 $this->jsonResponse(['ok' => true, 'matched' => false, 'state' => 'UNKNOWN', 'message' => 'Không nhận diện được nhân viên đã đăng ký.'], 200);
             }
             $employeeId = $this->positiveInteger($result['ma_nv'] ?? null);
@@ -248,7 +254,22 @@ final class DeviceApiController
             }
 
             $employeeName = is_string($result['ho_ten'] ?? null) ? $result['ho_ten'] : '';
+            $lcdName = $this->formatLcdName($employeeName);
             $sessionId = (new IoTHealthSessionStore())->issue($employeeId, $deviceFingerprint);
+            $evidenceJpeg = $cameraClient->captureJpeg();
+            if (!is_string($evidenceJpeg) || $evidenceJpeg === '') {
+                $evidenceJpeg = is_string($snapshot['jpeg'] ?? null) ? $snapshot['jpeg'] : null;
+            }
+            if (is_string($evidenceJpeg) && $evidenceJpeg !== '') {
+                $this->saveSessionEvidence($sessionId, $evidenceJpeg);
+            }
+            $fatigue = is_array($result['fatigue'] ?? null) ? $result['fatigue'] : null;
+            if ($fatigue !== null) {
+                $this->saveSessionMeta($sessionId, [
+                    'fatigue_label' => is_string($fatigue['label'] ?? null) ? $fatigue['label'] : '',
+                    'fatigue_score' => is_numeric($fatigue['score'] ?? null) ? (float)$fatigue['score'] : null,
+                ]);
+            }
             $this->writeKioskTouchState([
                 'active' => true,
                 'trigger_id' => $triggerId,
@@ -258,12 +279,14 @@ final class DeviceApiController
                 'ho_ten' => $employeeName,
                 'triggered_at' => time(),
             ]);
+            OperationalLogger::record('IOT', 'INFO', sprintf('NV%03d (%s) | Nhận diện thành công, chờ đo sức khỏe.', $employeeId, $employeeName));
             $this->jsonResponse([
                 'ok' => true,
                 'matched' => true,
                 'state' => 'VERIFIED',
                 'session_id' => $sessionId,
                 'name' => $employeeName,
+                'lcd_name' => $lcdName,
                 'message' => 'AI đã xác minh danh tính. Có thể gửi số đo cảm biến.',
             ], 200);
         } catch (Throwable $exception) {
@@ -318,17 +341,144 @@ final class DeviceApiController
             $this->jsonResponse(['ok' => false, 'code' => 'HEALTH_STORAGE_UNAVAILABLE', 'message' => 'Không lưu được dữ liệu sức khỏe.'], 503);
         }
 
-        if (empty($saved['duplicate'])) {
-            OperationalLogger::record('IOT', 'INFO', 'Đã lưu số đo sức khỏe nhận từ thiết bị.');
+        $employeeId = (int)($saved['employee_id'] ?? 0);
+        $employeeName = '';
+        if ($employeeId > 0) {
+            try {
+                $emp = (new EmployeeBO())->findById($employeeId);
+                if (is_array($emp) && is_string($emp['HoTen'] ?? null)) {
+                    $employeeName = trim($emp['HoTen']);
+                }
+            } catch (Throwable) {
+                $employeeName = '';
+            }
         }
+        $lcdName = $this->formatLcdName($employeeName);
+        $sessionMeta = $this->consumeSessionMeta($sessionId);
+        $fatigueStatus = is_string($sessionMeta['fatigue_label'] ?? null) ? trim($sessionMeta['fatigue_label']) : '';
+        $fatigueLabel = match ($fatigueStatus) {
+            'Fatigue' => 'Mệt mỏi',
+            'Normal' => 'Bình thường',
+            default => '',
+        };
+        if (empty($saved['duplicate']) && $employeeId > 0 && in_array($fatigueStatus, ['Normal', 'Fatigue'], true)) {
+            try {
+                (new HealthBO())->recordFatigueStatus($employeeId, $fatigueStatus);
+            } catch (Throwable $exception) {
+                error_log('IoT fatigue persistence skipped: ' . get_class($exception));
+            }
+        }
+        $vitalsAbnormal = ($heartRate < 55 || $heartRate > 115 || $spo2 < 94.0);
+        $isFatigued = ($fatigueStatus === 'Fatigue');
+        $healthStatus = ($vitalsAbnormal || $isFatigued) ? 'WARNING' : 'NORMAL';
+
+        $attendanceAction = 'HEALTH_SAVED';
+        $attendanceMessage = $saved['duplicate'] ? 'Số đo này đã lưu.' : 'Đã lưu số đo sức khỏe.';
+        $shiftName = '';
+        $logAttendance = 'LUU SUC KHOE';
+
+        if (empty($saved['duplicate'])
+            && $employeeId > 0
+            && getenv('APP_DB_WRITES_ENABLED') === '1'
+            && getenv('KIOSK_AUTO_PILOT_ENABLED') === '1'
+            && getenv('PBL4_LOCAL_CAMERA_ATTENDANCE') === '1') {
+            try {
+                $deviceId = AttendanceCameraBinding::deviceId((new DeviceBO())->findAll());
+                if ($deviceId !== null) {
+                    $evidenceJpeg = $this->consumeSessionEvidence($sessionId);
+                    if (!is_string($evidenceJpeg) || $evidenceJpeg === '') {
+                        $evidenceJpeg = (new CameraFrameClient())->captureJpeg();
+                    }
+                    $att = (new AttendanceService())->process($employeeId, $deviceId, $evidenceJpeg, 'AUTO');
+                    $rawAction = (string)($att['action'] ?? '');
+                    $rawMsg = (string)($att['message'] ?? '');
+                    $shiftName = is_string($att['TenCa'] ?? null) ? $att['TenCa'] : '';
+                    if (($att['status'] ?? null) === 'success' && $rawAction === 'checkin') {
+                        $attendanceAction = 'CHECK_IN';
+                        $attendanceMessage = 'Chấm công vào thành công.';
+                        $logAttendance = $shiftName !== '' ? "VAO CA ($shiftName)" : 'VAO CA';
+                    } elseif (($att['status'] ?? null) === 'success' && $rawAction === 'checkout') {
+                        $attendanceAction = 'CHECK_OUT';
+                        $attendanceMessage = 'Chấm công ra thành công.';
+                        $logAttendance = $shiftName !== '' ? "RA CA ($shiftName)" : 'RA CA';
+                    } elseif (($att['status'] ?? null) === 'success' && in_array($rawAction, ['active', 'completed'], true)) {
+                        $attendanceAction = 'ALREADY_RECORDED';
+                        $attendanceMessage = $rawAction === 'completed'
+                            ? 'Lượt chấm công hôm nay đã hoàn tất.'
+                            : 'Lượt chấm công vào đã được ghi nhận trước đó.';
+                        $logAttendance = 'DA CHAM CONG';
+                    } else {
+                        $attendanceAction = 'NO_SHIFT';
+                        $attendanceMessage = $rawMsg !== '' ? $rawMsg : 'Chưa có ca làm việc phù hợp.';
+                        $logAttendance = 'CHUA CO CA';
+                    }
+                }
+            } catch (Throwable $exception) {
+                error_log('IoT attendance recording skipped: ' . get_class($exception));
+            }
+        }
+
+        $lcdLine1 = match ($attendanceAction) {
+            'CHECK_IN' => 'VAO CA: ' . $lcdName,
+            'CHECK_OUT' => 'RA CA: ' . $lcdName,
+            'ALREADY_RECORDED' => 'DA CHAM CONG',
+            'NO_SHIFT' => 'CHUA CO CA LAM',
+            default => 'XONG: ' . $lcdName,
+        };
+        if ($healthStatus === 'WARNING') {
+            $lcdLine1 = $isFatigued ? 'CANH BAO MET MOI' : 'CANH BAO SK!';
+        }
+        $lcdLine1 = substr($lcdLine1, 0, 16);
+
+        if (empty($saved['duplicate'])) {
+            $ai2LogPart = $fatigueLabel !== '' ? (' | AI2=' . $fatigueLabel) : '';
+            OperationalLogger::record(
+                'IOT',
+                $healthStatus === 'WARNING' ? 'WARN' : 'INFO',
+                sprintf(
+                    'NV%03d (%s) | %s | BPM=%d SpO2=%.1f%% | SK=%s%s',
+                    $employeeId,
+                    $employeeName !== '' ? $employeeName : $lcdName,
+                    $logAttendance,
+                    $heartRate,
+                    $spo2,
+                    $healthStatus,
+                    $ai2LogPart
+                )
+            );
+        }
+
+        $this->writeKioskTouchState([
+            'active' => true,
+            'trigger_id' => bin2hex(random_bytes(8)),
+            'state' => 'COMPLETED',
+            'matched' => true,
+            'ma_nv' => $employeeId > 0 ? $employeeId : null,
+            'ho_ten' => $employeeName,
+            'bpm' => $heartRate,
+            'spo2' => $spo2,
+            'health_status' => $healthStatus,
+            'fatigue_status' => $fatigueStatus,
+            'fatigue_label' => $fatigueLabel,
+            'attendance_action' => $attendanceAction,
+            'attendance_message' => $attendanceMessage,
+            'shift_name' => $shiftName,
+            'triggered_at' => time(),
+        ]);
+
         $this->jsonResponse([
             'ok' => true,
             'code' => $saved['duplicate'] ? 'HEALTH_READING_ALREADY_SAVED' : 'HEALTH_READING_SAVED',
             'ma_sk' => $saved['reading_id'],
             'bpm' => $heartRate,
             'spo2' => $spo2,
-            'action' => 'HEALTH_SAVED',
-            'message' => $saved['duplicate'] ? 'Số đo này đã lưu.' : 'Đã lưu số đo sức khỏe.',
+            'health_status' => $healthStatus,
+            'fatigue_status' => $fatigueStatus,
+            'fatigue_label' => $fatigueLabel,
+            'action' => $attendanceAction,
+            'lcd_line1' => $lcdLine1,
+            'shift_name' => $shiftName,
+            'message' => $attendanceMessage,
             'persisted' => true,
             'duplicate' => $saved['duplicate'],
         ], $saved['duplicate'] ? 200 : 201);
@@ -365,8 +515,138 @@ final class DeviceApiController
         if ($result['state'] === 'ALREADY_SAVED') {
             $this->jsonResponse(['ok' => true, 'code' => 'IOT_SESSION_ALREADY_SAVED', 'persisted' => true, 'ma_sk' => $result['reading_id']], 200);
         }
+        $this->deleteSessionEvidence($sessionId);
+        $this->deleteSessionMeta($sessionId);
         $this->writeKioskTouchState(null);
         $this->jsonResponse(['ok' => true, 'code' => 'IOT_SESSION_ABORTED', 'aborted' => true], 200);
+    }
+
+    /** Convert Vietnamese full name to short uppercase ASCII for 16x2 LCD display. */
+    private function formatLcdName(string $fullName): string
+    {
+        $trimmed = trim($fullName);
+        if ($trimmed === '') {
+            return 'NHAN VIEN';
+        }
+        $parts = preg_split('/\s+/u', $trimmed);
+        $last = is_array($parts) && $parts !== [] ? (string)end($parts) : $trimmed;
+        $map = [
+            'à'=>'a','á'=>'a','ạ'=>'a','ả'=>'a','ã'=>'a','â'=>'a','ầ'=>'a','ấ'=>'a','ậ'=>'a','ẩ'=>'a','ẫ'=>'a','ă'=>'a','ằ'=>'a','ắ'=>'a','ặ'=>'a','ẳ'=>'a','ẵ'=>'a',
+            'À'=>'A','Á'=>'A','Ạ'=>'A','Ả'=>'A','Ã'=>'A','Â'=>'A','Ầ'=>'A','Ấ'=>'A','Ậ'=>'A','Ẩ'=>'A','Ẫ'=>'A','Ă'=>'A','Ằ'=>'A','Ắ'=>'A','Ặ'=>'A','Ẳ'=>'A','Ẵ'=>'A',
+            'è'=>'e','é'=>'e','ẹ'=>'e','ẻ'=>'e','ẽ'=>'e','ê'=>'e','ề'=>'e','ế'=>'e','ệ'=>'e','ể'=>'e','ễ'=>'e',
+            'È'=>'E','É'=>'E','Ẹ'=>'E','Ẻ'=>'E','Ẽ'=>'E','Ê'=>'E','Ề'=>'E','Ế'=>'E','Ệ'=>'E','Ể'=>'E','Ễ'=>'E',
+            'ì'=>'i','í'=>'i','ị'=>'i','ỉ'=>'i','ĩ'=>'i','Ì'=>'I','Í'=>'I','Ị'=>'I','Ỉ'=>'I','Ĩ'=>'I',
+            'ò'=>'o','ó'=>'o','ọ'=>'o','ỏ'=>'o','õ'=>'o','ô'=>'o','ồ'=>'o','ố'=>'o','ộ'=>'o','ổ'=>'o','ỗ'=>'o','ơ'=>'o','ờ'=>'o','ớ'=>'o','ợ'=>'o','ở'=>'o','ỡ'=>'o',
+            'Ò'=>'O','Ó'=>'O','Ọ'=>'O','Ỏ'=>'O','Õ'=>'O','Ô'=>'O','Ồ'=>'O','Ố'=>'O','Ộ'=>'O','Ổ'=>'O','Ỗ'=>'O','Ơ'=>'O','Ờ'=>'O','Ớ'=>'O','Ợ'=>'O','Ở'=>'O','Ỡ'=>'O',
+            'ù'=>'u','ú'=>'u','ụ'=>'u','ủ'=>'u','ũ'=>'u','ư'=>'u','ừ'=>'u','ứ'=>'u','ự'=>'u','ử'=>'u','ữ'=>'u',
+            'Ù'=>'U','Ú'=>'U','Ụ'=>'U','Ủ'=>'U','Ũ'=>'U','Ư'=>'U','Ừ'=>'U','Ứ'=>'U','Ự'=>'U','Ử'=>'U','Ữ'=>'U',
+            'ỳ'=>'y','ý'=>'y','ỵ'=>'y','ỷ'=>'y','ỹ'=>'y','Ỳ'=>'Y','Ý'=>'Y','Ỵ'=>'Y','Ỷ'=>'Y','Ỹ'=>'Y',
+            'đ'=>'d','Đ'=>'D',
+        ];
+        $ascii = strtr($last, $map);
+        $ascii = strtoupper((string)preg_replace('/[^A-Za-z0-9]/', '', $ascii));
+        $ascii = substr($ascii, 0, 10);
+        return $ascii !== '' ? $ascii : 'NHAN VIEN';
+    }
+
+    private function evidenceFilePath(string $sessionId): ?string
+    {
+        if (!preg_match('/^[a-f0-9]{32}$/D', $sessionId)) {
+            return null;
+        }
+        return dirname(__DIR__) . '/runtime/iot_evidence/' . $sessionId . '.jpg';
+    }
+
+    private function saveSessionEvidence(string $sessionId, string $jpeg): void
+    {
+        $path = $this->evidenceFilePath($sessionId);
+        if ($path === null || strlen($jpeg) < 4 || substr($jpeg, 0, 2) !== "\xFF\xD8") {
+            return;
+        }
+        $dir = dirname($path);
+        if (!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) {
+            return;
+        }
+        // Prune stale temp evidence snapshots older than 5 minutes.
+        $cutoff = time() - 300;
+        foreach (glob($dir . '/*.jpg') ?: [] as $existing) {
+            if (@filemtime($existing) !== false && @filemtime($existing) < $cutoff) {
+                @unlink($existing);
+            }
+        }
+        @file_put_contents($path, $jpeg, LOCK_EX);
+    }
+
+    private function consumeSessionEvidence(string $sessionId): ?string
+    {
+        $path = $this->evidenceFilePath($sessionId);
+        if ($path === null || !is_file($path)) {
+            return null;
+        }
+        $bytes = @file_get_contents($path);
+        @unlink($path);
+        if (!is_string($bytes) || strlen($bytes) < 4 || substr($bytes, 0, 2) !== "\xFF\xD8") {
+            return null;
+        }
+        return $bytes;
+    }
+
+    private function deleteSessionEvidence(string $sessionId): void
+    {
+        $path = $this->evidenceFilePath($sessionId);
+        if ($path !== null && is_file($path)) {
+            @unlink($path);
+        }
+    }
+
+    private function sessionMetaPath(string $sessionId): ?string
+    {
+        if (!preg_match('/^[a-f0-9]{32}$/D', $sessionId)) {
+            return null;
+        }
+        return dirname(__DIR__) . '/runtime/iot_evidence/' . $sessionId . '.json';
+    }
+
+    private function saveSessionMeta(string $sessionId, array $meta): void
+    {
+        $path = $this->sessionMetaPath($sessionId);
+        if ($path === null) {
+            return;
+        }
+        $dir = dirname($path);
+        if (!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) {
+            return;
+        }
+        $cutoff = time() - 300;
+        foreach (glob($dir . '/*.json') ?: [] as $existing) {
+            if (@filemtime($existing) !== false && @filemtime($existing) < $cutoff) {
+                @unlink($existing);
+            }
+        }
+        $encoded = json_encode($meta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if (is_string($encoded)) {
+            @file_put_contents($path, $encoded, LOCK_EX);
+        }
+    }
+
+    private function consumeSessionMeta(string $sessionId): array
+    {
+        $path = $this->sessionMetaPath($sessionId);
+        if ($path === null || !is_file($path)) {
+            return [];
+        }
+        $raw = @file_get_contents($path);
+        @unlink($path);
+        $decoded = is_string($raw) ? json_decode($raw, true) : null;
+        return is_array($decoded) ? $decoded : [];
+    }
+
+    private function deleteSessionMeta(string $sessionId): void
+    {
+        $path = $this->sessionMetaPath($sessionId);
+        if ($path !== null && is_file($path)) {
+            @unlink($path);
+        }
     }
 
     private function writeKioskTouchState(?array $state): void

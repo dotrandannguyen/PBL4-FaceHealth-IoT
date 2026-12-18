@@ -145,8 +145,8 @@ $myEmployeeCode = 'NV' . str_pad((string)$myEmployeeId, 3, '0', STR_PAD_LEFT);
             <div class="my-history-block">
                 <div class="table-scroll"><table class="employee-table data-table">
                     <caption class="visually-hidden">Lịch sử sức khỏe cá nhân</caption>
-                    <thead><tr><th>Nhịp tim</th><th>SpO₂</th><th>Thời gian</th></tr></thead>
-                    <tbody><?php if ($healthRows === []): ?><tr><td colspan="3"><div class="empty-state">Chưa có dữ liệu sức khỏe.</div></td></tr><?php else: foreach ($healthRows as $row): ?><tr><td data-label="Nhịp tim"><?= $row['NhipTim'] === null ? '--' : $h($row['NhipTim']) . ' bpm' ?></td><td data-label="SpO₂"><?= $row['SpO2'] === null ? '--' : $h($row['SpO2']) . '%' ?></td><td data-label="Thời gian"><?= $h($row['ThoiGian']) ?></td></tr><?php endforeach; endif; ?></tbody>
+                    <thead><tr><th>Nhịp tim</th><th>SpO₂</th><th>Trạng thái</th><th>Thời gian</th></tr></thead>
+                    <tbody><?php if ($healthRows === []): ?><tr><td colspan="4"><div class="empty-state">Chưa có dữ liệu sức khỏe.</div></td></tr><?php else: foreach ($healthRows as $row): $expId = isset($row['MaBieuHien']) ? (int)$row['MaBieuHien'] : 0; $fatigueDisplay = $expId === 2 ? 'Mệt mỏi' : ($expId === 1 ? 'Bình thường' : '--'); ?><tr><td data-label="Nhịp tim"><?= $row['NhipTim'] === null ? '--' : $h($row['NhipTim']) . ' bpm' ?></td><td data-label="SpO₂"><?= $row['SpO2'] === null ? '--' : $h($row['SpO2']) . '%' ?></td><td data-label="Trạng thái"><?= $h($fatigueDisplay) ?></td><td data-label="Thời gian"><?= $h($row['ThoiGian']) ?></td></tr><?php endforeach; endif; ?></tbody>
                 </table></div>
             </div>
         <?php endif; ?>

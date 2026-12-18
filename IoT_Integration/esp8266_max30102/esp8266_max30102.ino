@@ -21,7 +21,7 @@
 #include <espnow.h>
 #include <EEPROM.h>
 #include "MAX30105.h"
-#include "heartRate.h"
+#include <math.h>
 #include <time.h>
 #include <LiquidCrystal_I2C.h>
 #include <SoftwareSerial.h>
@@ -46,13 +46,17 @@
 #define PIN_DFP_TX          D5        // GPIO 14 -> qua điện trở 1kΩ nối vào RX của DFPlayer Mini
 #define DFP_DEFAULT_VOLUME  20        // Âm lượng 0..30 (20 vừa to rõ vừa an toàn nguồn USB)
 
-// Mã file giọng nói tương ứng trong E:\mp3\0001.mp3 .. 0006.mp3
-#define AUDIO_TOUCH_START   1         // Xin chào, vui lòng giữ yên tay để đo sức khỏe
-#define AUDIO_SUCCESS       2         // Chấm công thành công, xin cảm ơn
-#define AUDIO_EARLY_RELEASE 3         // Nhấc tay quá sớm, vui lòng đặt lại tay
-#define AUDIO_HEALTH_ALERT  4         // Cảnh báo, chỉ số sức khỏe bất thường
-#define AUDIO_SERVER_ERROR  5         // Lỗi kết nối máy chủ, vui lòng thử lại
-#define AUDIO_SYSTEM_READY  6         // Hệ thống đã sẵn sàng, mời đặt tay lên cảm biến
+// Mã file giọng nói tương ứng trong E:\mp3\0001.mp3 .. 0010.mp3
+#define AUDIO_TOUCH_START       1     // Xin chào, vui lòng giữ yên tay.
+#define AUDIO_CHECKIN_OK        2     // Chấm công vào thành công. Chúc ngày mới tốt lành.
+#define AUDIO_CHECKOUT_OK       3     // Chấm công ra thành công. Hẹn gặp lại.
+#define AUDIO_HEALTH_ALERT      4     // Sức khỏe chưa ổn định, vui lòng nghỉ ngơi nhiều hơn.
+#define AUDIO_EARLY_RELEASE     5     // Nhấc tay quá sớm, vui lòng đặt lại.
+#define AUDIO_FACE_NOT_FOUND    6     // Chưa nhận diện được khuôn mặt, vui lòng thử lại.
+#define AUDIO_NO_SHIFT          7     // Chưa có ca làm việc phù hợp, vui lòng kiểm tra lại.
+#define AUDIO_ALREADY_RECORDED  8     // Lượt chấm công đã được ghi nhận trước đó.
+#define AUDIO_SERVER_ERROR      9     // Lỗi kết nối, vui lòng thử lại sau.
+#define AUDIO_SYSTEM_READY     10     // Hệ thống đã sẵn sàng.
 
 // =========================================================================
 // 2. CẤU TRÚC MULTI-WIFI VAULT & ESP-NOW (0% HARDCODE)
@@ -103,14 +107,29 @@ SoftwareSerial dfpSerial(-1, PIN_DFP_TX); // TX-only trên D5 (không bật ng�
 
 const int32_t FINGER_ON_THRESHOLD  = 35000;
 const int32_t FINGER_OFF_THRESHOLD = 20000;
-const int     DEBOUNCE_OFF_SAMPLES = 20;
+const int     DEBOUNCE_OFF_SAMPLES = 25;   // 0.5s ở 50 Hz (chống nhấc tay giả)
+
+// Thông số bộ xử lý PPG 50 Hz tự chủ (Reset 100% mỗi lượt, không dùng static heartRate.h)
+const int   PPG_SAMPLE_RATE_HZ   = 50;
+const int   PPG_SAMPLE_MS        = 20;     // 1000 / 50 Hz
+const int   PPG_WARMUP_SAMPLES   = 50;     // 1.0s bỏ quá độ áp lực tay
+const int   PPG_RETRY_WARMUP     = 25;     // 0.5s ổn định lại cho lượt thử 2
+const int   PPG_WINDOW_SAMPLES   = 250;    // 5.0s thu mẫu sạch @ 50 Hz
+const int   PPG_DC_HALF_WIN      = 20;     // Cửa sổ khử DC/trôi nền 41 mẫu (0.82s)
+const int   PPG_MAX_ATTEMPTS     = 2;
+const float SPO2_CAL_OFFSET      = 0.0f;   // Hệ số tinh chỉnh đối chiếu máy kẹp y tế nếu cần
+
+// Ngưỡng đánh giá sức khỏe đồng bộ với Backend DeviceApiController
+const int   HEALTH_BPM_MIN       = 55;
+const int   HEALTH_BPM_MAX       = 115;
+const float HEALTH_SPO2_MIN      = 94.0f;
 
 // Trạng thái máy hữu hạn (FSM)
 enum SystemState {
     STATE_IDLE,          // Chờ nhân viên đặt tay (đã có Wi-Fi)
     STATE_WAIT_WIFI_SYNC,// Chưa có Wi-Fi, chờ tín hiệu ESP-NOW
     STATE_STARTING,      // Vừa chạm tay, kích hoạt nhận diện AI
-    STATE_MEASURING,     // Đang giữ tay đo nhịp tim & SpO2
+    STATE_MEASURING,     // Đang giữ tay đo nhịp tim & SpO2 (50 Hz liên tục)
     STATE_SENDING,       // Gửi kết quả sinh trắc học lên server
     STATE_RESULT,        // Hiển thị kết quả chấm công
     STATE_WAIT_RELEASE   // Chờ nhân viên nhấc tay ra
@@ -126,17 +145,41 @@ bool   faceMatched = false;
 volatile bool hasNewSyncPacket = false;
 struct_wifi_sync pendingSyncPkt;
 
-// Bộ lọc tín hiệu đỉnh nhịp tim & SpO2
-float prevW_IR = 0;
-float minIR = 999999, maxIR = 0;
-float minRed = 999999, maxRed = 0;
-double sumIR = 0, sumRed = 0;
-long sampleCount = 0;
-unsigned long lastPeakTime = 0;
-int beatCount = 0;
-int bpmHistory[5] = {75, 75, 75, 75, 75};
-float spo2History[5] = {98.0, 98.0, 98.0, 98.0, 98.0};
+// Bộ đệm tĩnh cho DSP PPG 50 Hz (~5 KB DRAM, không cấp phát động)
+static uint32_t irBuf[PPG_WINDOW_SAMPLES];
+static uint32_t redBuf[PPG_WINDOW_SAMPLES];
+static float    irAC[PPG_WINDOW_SAMPLES];
+static float    redAC[PPG_WINDOW_SAMPLES];
+static float    irSmooth[PPG_WINDOW_SAMPLES];
+static float    redSmooth[PPG_WINDOW_SAMPLES];
+
+int   warmupCount    = 0;
+int   warmupTarget   = PPG_WARMUP_SAMPLES;
+int   bufIdx         = 0;
+int   measureAttempt = 0;
+int   measuredBpm    = 0;
+float measuredSpo2   = 0.0f;
 unsigned long stateTimer = 0;
+
+struct PpgResult {
+    bool  ok;
+    const char* reason;
+    int   bpm;
+    float spo2;
+    float dcIR;
+    float dcRed;
+    float piIR;
+    float corr;
+    float ratioR;
+    int   peaks;
+    int   validIBI;
+};
+
+void resetMeasurementBuffers(int nextWarmupTarget = PPG_WARMUP_SAMPLES) {
+    warmupCount  = 0;
+    warmupTarget = nextWarmupTarget;
+    bufIdx       = 0;
+}
 
 // =========================================================================
 // TIỆN ÍCH CHUYỂN BUS I2C, LCD & CHUỖI
@@ -151,13 +194,25 @@ void selectLcdI2C() {
     Wire.setClock(100000);
 }
 
+String sanitizeAscii(const String& input, int maxLen = 16) {
+    String out = "";
+    for (unsigned int i = 0; i < input.length() && (int)out.length() < maxLen; i++) {
+        char c = input[i];
+        if (c >= 0x20 && c <= 0x7E) {
+            out += c;
+        }
+    }
+    out.trim();
+    return out;
+}
+
 void showLcd(const String& line1, const String& line2) {
     selectLcdI2C();
     lcd.clear();
     lcd.setCursor(0, 0);
-    lcd.print(line1);
+    lcd.print(sanitizeAscii(line1, 16));
     lcd.setCursor(0, 1);
-    lcd.print(line2);
+    lcd.print(sanitizeAscii(line2, 16));
     selectMaxI2C(); // Luôn trả bus về MAX30102 ngay sau khi in LCD
 }
 
@@ -206,12 +261,14 @@ void playVoice(uint16_t trackNumber) {
     dfpSendCmd(0x03, (trackNumber >> 8) & 0xFF, trackNumber & 0xFF);
 }
 
-// Đọc lệnh test loa từ Serial ('1'..'6', '+', '-') dùng chung cho cả setup() và loop()
+// Đọc lệnh test loa từ Serial ('1'..'9', '0'=10, '+', '-') dùng chung cho cả setup() và loop()
 void handleAudioSerialTest() {
     while (Serial.available()) {
         char c = Serial.read();
-        if (c >= '1' && c <= '6') {
+        if (c >= '1' && c <= '9') {
             playVoice((uint16_t)(c - '0'));
+        } else if (c == '0') {
+            playVoice(10);
         } else if (c == '+') {
             dfpSendCmd(0x06, 0x00, 25);
             Serial.println("[AUDIO] Tang am luong -> 25/30");
@@ -497,28 +554,246 @@ void handleSyncPacket() {
 }
 
 // =========================================================================
-// BỘ LỌC TRUNG VỊ (MEDIAN FILTER)
+// BỘ XỬ LÝ TÍN HIỆU PPG 50 Hz (KHỬ TRÔI NỀN + CHỐNG CHIA ĐÔI BPM + SPO2 MAXIM)
 // =========================================================================
-int getMedianInt(int arr[], int n) {
-    int temp[5];
-    memcpy(temp, arr, n * sizeof(int));
+static float computeMedianFloat(const float arr[], int n) {
+    float temp[20];
+    if (n <= 0) return 0.0f;
+    if (n > 20) n = 20;
+    memcpy(temp, arr, (size_t)n * sizeof(float));
     for (int i = 0; i < n - 1; i++) {
         for (int j = i + 1; j < n; j++) {
-            if (temp[i] > temp[j]) { int t = temp[i]; temp[i] = temp[j]; temp[j] = t; }
+            if (temp[i] > temp[j]) {
+                float t = temp[i];
+                temp[i] = temp[j];
+                temp[j] = t;
+            }
         }
     }
-    return temp[n / 2];
+    if (n % 2 == 1) return temp[n / 2];
+    return 0.5f * (temp[n / 2 - 1] + temp[n / 2]);
 }
 
-float getMedianFloat(float arr[], int n) {
-    float temp[5];
-    memcpy(temp, arr, n * sizeof(float));
-    for (int i = 0; i < n - 1; i++) {
-        for (int j = i + 1; j < n; j++) {
-            if (temp[i] > temp[j]) { float t = temp[i]; temp[i] = temp[j]; temp[j] = t; }
+static bool analyzePpgWindow(PpgResult& out, int attemptNumber) {
+    memset(&out, 0, sizeof(out));
+    out.ok = false;
+    out.reason = "UNKNOWN";
+
+    const int iStart = PPG_DC_HALF_WIN;                        // 20
+    const int iEnd   = PPG_WINDOW_SAMPLES - PPG_DC_HALF_WIN;   // 230 (exclusive -> 20..229 = 210 mẫu = 4.20s)
+    const int dcWin  = 2 * PPG_DC_HALF_WIN + 1;                // 41 mẫu = 0.82s
+
+    // 1. Khử DC & khử trôi nền cục bộ không lệch pha (zero-phase centered moving average)
+    double sumDcIR = 0.0, sumDcRed = 0.0;
+    for (int i = iStart; i < iEnd; i++) {
+        double winIR = 0.0, winRed = 0.0;
+        for (int k = i - PPG_DC_HALF_WIN; k <= i + PPG_DC_HALF_WIN; k++) {
+            winIR  += (double)irBuf[k];
+            winRed += (double)redBuf[k];
+        }
+        float localDcIR  = (float)(winIR / dcWin);
+        float localDcRed = (float)(winRed / dcWin);
+        irAC[i]  = (float)irBuf[i]  - localDcIR;
+        redAC[i] = (float)redBuf[i] - localDcRed;
+        sumDcIR  += (double)irBuf[i];
+        sumDcRed += (double)redBuf[i];
+    }
+
+    const int interiorN = iEnd - iStart;
+    out.dcIR  = (float)(sumDcIR / interiorN);
+    out.dcRed = (float)(sumDcRed / interiorN);
+
+    // 2. Lọc mượt 4-tap đồng nhất trên cả 2 kênh IR & Red (nội vùng 22..227 = 206 mẫu = 4.12s)
+    const int sStart = iStart + 2; // 22
+    const int sEnd   = iEnd - 2;   // 228 (exclusive)
+    double sumSqIR = 0.0;
+    for (int i = sStart; i < sEnd; i++) {
+        irSmooth[i]  = 0.25f * (irAC[i - 2]  + irAC[i - 1]  + irAC[i]  + irAC[i + 1]);
+        redSmooth[i] = 0.25f * (redAC[i - 2] + redAC[i - 1] + redAC[i] + redAC[i + 1]);
+        sumSqIR += (double)irSmooth[i] * (double)irSmooth[i];
+    }
+    const int smoothN = sEnd - sStart;
+    float rmsIRAll = sqrtf((float)(sumSqIR / smoothN));
+    out.piIR = (out.dcIR > 1.0f) ? (2.8284f * rmsIRAll / out.dcIR * 100.0f) : 0.0f;
+
+    // 3. Kiểm tra chất lượng tín hiệu (bão hòa / ấn quá mạnh / rung tay)
+    if (out.dcIR > 250000.0f || out.dcRed > 250000.0f) {
+        out.reason = "SATURATED";
+        Serial.printf("[PPG] try=%d ok=0 reason=%s dcIR=%.0f dcRed=%.0f piIR=%.2f%%\n",
+                      attemptNumber, out.reason, out.dcIR, out.dcRed, out.piIR);
+        return false;
+    }
+    if (out.dcIR < 20000.0f || out.piIR < 0.08f) {
+        out.reason = "WEAK_SIGNAL";
+        Serial.printf("[PPG] try=%d ok=0 reason=%s dcIR=%.0f dcRed=%.0f piIR=%.2f%%\n",
+                      attemptNumber, out.reason, out.dcIR, out.dcRed, out.piIR);
+        return false;
+    }
+    if (out.piIR > 15.0f) {
+        out.reason = "MOTION_NOISE";
+        Serial.printf("[PPG] try=%d ok=0 reason=%s dcIR=%.0f dcRed=%.0f piIR=%.2f%%\n",
+                      attemptNumber, out.reason, out.dcIR, out.dcRed, out.piIR);
+        return false;
+    }
+
+    // 4. Phát hiện đỉnh tâm thu thích nghi trên tín hiệu đảo dấu (-irSmooth)
+    const float peakThresh = 0.25f * rmsIRAll;
+    const int   minPeakDist = 18; // 360ms -> tối đa ~166 BPM, loại bỏ dicrotic notch
+    const int   localRadius = 6;  // ±120ms
+    int peakIdx[20];
+    int peakCount = 0;
+
+    for (int i = sStart + localRadius; i < sEnd - localRadius; i++) {
+        float v = -irSmooth[i];
+        if (v < peakThresh) continue;
+        bool isLocalMax = true;
+        for (int k = i - localRadius; k <= i + localRadius; k++) {
+            if (k == i) continue;
+            if (-irSmooth[k] > v) {
+                isLocalMax = false;
+                break;
+            }
+        }
+        if (!isLocalMax) continue;
+
+        if (peakCount > 0 && (i - peakIdx[peakCount - 1]) < minPeakDist) {
+            // Nếu gặp đỉnh cao hơn trong vùng kháng cự, thay thế đỉnh trước
+            if (v > -irSmooth[peakIdx[peakCount - 1]]) {
+                peakIdx[peakCount - 1] = i;
+            }
+        } else if (peakCount < 20) {
+            peakIdx[peakCount++] = i;
         }
     }
-    return temp[n / 2];
+    out.peaks = peakCount;
+
+    if (peakCount < 3) {
+        out.reason = "FEW_PEAKS";
+        Serial.printf("[PPG] try=%d ok=0 reason=%s dcIR=%.0f piIR=%.2f%% peaks=%d\n",
+                      attemptNumber, out.reason, out.dcIR, out.piIR, out.peaks);
+        return false;
+    }
+
+    // 5. Tính IBI & chống hụt nhịp / chia đôi BPM
+    float rawIBI[20];
+    int rawCount = 0;
+    for (int i = 1; i < peakCount; i++) {
+        float ibi = (float)((peakIdx[i] - peakIdx[i - 1]) * PPG_SAMPLE_MS);
+        if (ibi >= 360.0f && ibi <= 1300.0f && rawCount < 20) {
+            rawIBI[rawCount++] = ibi;
+        }
+    }
+    if (rawCount < 2) {
+        out.reason = "BAD_IBI_RANGE";
+        Serial.printf("[PPG] try=%d ok=0 reason=%s dcIR=%.0f piIR=%.2f%% peaks=%d rawIBI=%d\n",
+                      attemptNumber, out.reason, out.dcIR, out.piIR, out.peaks, rawCount);
+        return false;
+    }
+
+    float medIBI = computeMedianFloat(rawIBI, rawCount);
+
+    // Phát hiện hiện tượng lỡ 1 đỉnh khiến trung vị IBI bị gấp đôi (ví dụ 90 BPM -> 45 BPM)
+    if (medIBI > 1050.0f) {
+        float halfMed = 0.5f * medIBI;
+        for (int i = 0; i < rawCount; i++) {
+            if (rawIBI[i] >= 420.0f && fabsf(rawIBI[i] - halfMed) <= 0.22f * halfMed) {
+                out.reason = "MISSED_BEAT";
+                Serial.printf("[PPG] try=%d ok=0 reason=%s dcIR=%.0f piIR=%.2f%% peaks=%d medIBI=%.0fms\n",
+                              attemptNumber, out.reason, out.dcIR, out.piIR, out.peaks, medIBI);
+                return false;
+            }
+        }
+    }
+
+    float validIBI[20];
+    int validCount = 0;
+    for (int i = 0; i < rawCount; i++) {
+        if (fabsf(rawIBI[i] - medIBI) <= 0.25f * medIBI) {
+            validIBI[validCount++] = rawIBI[i];
+        }
+    }
+    out.validIBI = validCount;
+
+    bool enoughIBI = (validCount >= 3) ||
+                     (validCount == 2 && medIBI >= 850.0f &&
+                      fabsf(validIBI[0] - validIBI[1]) <= 0.12f * medIBI);
+    if (!enoughIBI) {
+        out.reason = "UNSTABLE_HR";
+        Serial.printf("[PPG] try=%d ok=0 reason=%s dcIR=%.0f piIR=%.2f%% peaks=%d validIBI=%d medIBI=%.0fms\n",
+                      attemptNumber, out.reason, out.dcIR, out.piIR, out.peaks, validCount, medIBI);
+        return false;
+    }
+
+    float finalIBI = computeMedianFloat(validIBI, validCount);
+    int bpm = (int)lroundf(60000.0f / finalIBI);
+    if (bpm < 48 || bpm > 160) {
+        out.reason = "HR_OUT_OF_RANGE";
+        Serial.printf("[PPG] try=%d ok=0 reason=%s bpm=%d peaks=%d validIBI=%d\n",
+                      attemptNumber, out.reason, bpm, out.peaks, validCount);
+        return false;
+    }
+    out.bpm = bpm;
+
+    // 6. Tính SpO2 chuẩn Maxim (AN6409) bằng RMS trên đúng số chu kỳ tim nguyên vẹn
+    const int cStart = peakIdx[0];
+    const int cEnd   = peakIdx[peakCount - 1];
+    const int cLen   = cEnd - cStart + 1;
+    if (cLen < 30) {
+        out.reason = "SHORT_CYCLE";
+        return false;
+    }
+
+    double cSumDcIR = 0.0, cSumDcRed = 0.0;
+    double cSumSqIR = 0.0, cSumSqRed = 0.0, cSumCross = 0.0;
+    for (int i = cStart; i <= cEnd; i++) {
+        cSumDcIR  += (double)irBuf[i];
+        cSumDcRed += (double)redBuf[i];
+        double aIR  = (double)irSmooth[i];
+        double aRed = (double)redSmooth[i];
+        cSumSqIR  += aIR * aIR;
+        cSumSqRed += aRed * aRed;
+        cSumCross += aIR * aRed;
+    }
+
+    double denom = sqrt(cSumSqIR * cSumSqRed);
+    out.corr = (denom > 1e-6) ? (float)(cSumCross / denom) : 0.0f;
+    if (out.corr < 0.55f) {
+        out.reason = "LOW_CORR";
+        Serial.printf("[PPG] try=%d ok=0 reason=%s dcIR=%.0f dcRed=%.0f piIR=%.2f%% corr=%.2f peaks=%d bpm=%d\n",
+                      attemptNumber, out.reason, out.dcIR, out.dcRed, out.piIR, out.corr, out.peaks, out.bpm);
+        return false;
+    }
+
+    double meanDcIR  = cSumDcIR  / cLen;
+    double meanDcRed = cSumDcRed / cLen;
+    double rmsIR     = sqrt(cSumSqIR  / cLen);
+    double rmsRed    = sqrt(cSumSqRed / cLen);
+    if (meanDcIR <= 1.0 || meanDcRed <= 1.0 || rmsIR <= 1e-3) {
+        out.reason = "ZERO_AC";
+        return false;
+    }
+
+    float R = (float)((rmsRed / meanDcRed) / (rmsIR / meanDcIR));
+    out.ratioR = R;
+    if (R < 0.25f || R > 1.25f) {
+        out.reason = "BAD_RATIO";
+        Serial.printf("[PPG] try=%d ok=0 reason=%s dcIR=%.0f dcRed=%.0f piIR=%.2f%% corr=%.2f R=%.3f bpm=%d\n",
+                      attemptNumber, out.reason, out.dcIR, out.dcRed, out.piIR, out.corr, R, out.bpm);
+        return false;
+    }
+
+    // Đường cong hiệu chuẩn bậc 2 Maxim AN6409
+    float spo2 = -45.060f * R * R + 30.354f * R + 94.845f + SPO2_CAL_OFFSET;
+    if (spo2 > 99.9f) spo2 = 99.9f;
+    if (spo2 < 80.0f) spo2 = 80.0f;
+    out.spo2 = floorf(spo2 * 10.0f + 0.5f) / 10.0f;
+    out.ok = true;
+    out.reason = "OK";
+
+    Serial.printf("[PPG] try=%d ok=1 reason=OK dcIR=%.0f dcRed=%.0f piIR=%.2f%% corr=%.2f R=%.3f peaks=%d validIBI=%d bpm=%d spo2=%.1f%%\n",
+                  attemptNumber, out.dcIR, out.dcRed, out.piIR, out.corr, out.ratioR,
+                  out.peaks, out.validIBI, out.bpm, out.spo2);
+    return true;
 }
 
 // =========================================================================
@@ -572,15 +847,24 @@ bool apiStartSession() {
             }
         }
 
-        int nameIdx = payload.indexOf("\"name\":\"");
-        if (nameIdx != -1) {
-            int nameEnd = payload.indexOf("\"", nameIdx + 8);
-            if (nameEnd > nameIdx + 8) {
-                currentUserName = payload.substring(nameIdx + 8, nameEnd);
+        int lcdNameIdx = payload.indexOf("\"lcd_name\":\"");
+        if (lcdNameIdx != -1) {
+            int lcdNameEnd = payload.indexOf("\"", lcdNameIdx + 12);
+            if (lcdNameEnd > lcdNameIdx + 12) {
+                currentUserName = sanitizeAscii(payload.substring(lcdNameIdx + 12, lcdNameEnd), 10);
             }
         }
         if (currentUserName.length() == 0) {
-            currentUserName = "Nhan Vien";
+            int nameIdx = payload.indexOf("\"name\":\"");
+            if (nameIdx != -1) {
+                int nameEnd = payload.indexOf("\"", nameIdx + 8);
+                if (nameEnd > nameIdx + 8) {
+                    currentUserName = sanitizeAscii(payload.substring(nameIdx + 8, nameEnd), 10);
+                }
+            }
+        }
+        if (currentUserName.length() == 0) {
+            currentUserName = "NHAN VIEN";
         }
         return true;
     }
@@ -590,8 +874,10 @@ bool apiStartSession() {
     return false;
 }
 
-bool apiSubmitBiometrics(int bpm, float spo2, String& actionOut, String& messageOut, int& httpCodeOut) {
+bool apiSubmitBiometrics(int bpm, float spo2, String& actionOut, String& messageOut, String& healthStatusOut, String& lcdLine1Out, int& httpCodeOut) {
     httpCodeOut = 0;
+    healthStatusOut = "";
+    lcdLine1Out = "";
     if (WiFi.status() != WL_CONNECTED || !isValidHexSessionId(currentSessionId) || strlen(deviceApiToken) < 32) return false;
 
     WiFiClient client;
@@ -627,6 +913,16 @@ bool apiSubmitBiometrics(int bpm, float spo2, String& actionOut, String& message
         if (msgIdx != -1) {
             int msgEnd = payload.indexOf("\"", msgIdx + 11);
             if (msgEnd > msgIdx + 11) messageOut = payload.substring(msgIdx + 11, msgEnd);
+        }
+        int hsIdx = payload.indexOf("\"health_status\":\"");
+        if (hsIdx != -1) {
+            int hsEnd = payload.indexOf("\"", hsIdx + 17);
+            if (hsEnd > hsIdx + 17) healthStatusOut = payload.substring(hsIdx + 17, hsEnd);
+        }
+        int lcdIdx = payload.indexOf("\"lcd_line1\":\"");
+        if (lcdIdx != -1) {
+            int lcdEnd = payload.indexOf("\"", lcdIdx + 13);
+            if (lcdEnd > lcdIdx + 13) lcdLine1Out = sanitizeAscii(payload.substring(lcdIdx + 13, lcdEnd), 16);
         }
         currentSessionId = "";
         return true;
@@ -693,8 +989,11 @@ void setup() {
             yield();
         }
     }
-    sensor.setup(0x24, 4, 2, 100, 411, 4096);
-    Serial.println("[IoT] MAX30102 (D1/D2) & LCD (D6/D7) da san sang!");
+    // 50 Hz hiệu dụng (200 Hz / 4 avg), 18-bit (411us), adcRange=16384 (chống bão hòa), LED ~12 mA
+    sensor.setup(0x3C, 4, 2, 200, 411, 16384);
+    sensor.setPulseAmplitudeRed(0x3C);
+    sensor.setPulseAmplitudeIR(0x3C);
+    Serial.println("[IoT] MAX30102 (D1/D2, 50Hz, 0x3C, adcRange=16384) & LCD (D6/D7) da san sang!");
 
     // 4. Đọc cấu hình từ EEPROM Vault (chỉ nạp thông tin tham khảo, KHÔNG tự kết nối mạng cũ)
     loadVault();
@@ -754,198 +1053,216 @@ void loop() {
         disconnectStartTime = 0;
     }
 
-    // 4. Đọc cảm biến MAX30102
+    // 4. Đọc toàn bộ mẫu sẵn có trong FIFO MAX30102 (không bỏ sót mẫu khi Wi-Fi/I2C bận)
     sensor.check();
     if (!sensor.available()) {
-        delay(5);
+        delay(2);
         return;
     }
 
-    long irVal  = sensor.getFIFOIR();
-    long redVal = sensor.getFIFORed();
-    sensor.nextSample();
-
-    // 5. Xử lý nhấc ngón tay (Debounce chống rung)
     static int fingerOffCount = 0;
-    if (irVal < FINGER_OFF_THRESHOLD) {
-        fingerOffCount++;
-    } else {
-        fingerOffCount = 0;
-    }
+    while (sensor.available()) {
+        uint32_t irVal  = sensor.getFIFOIR();
+        uint32_t redVal = sensor.getFIFORed();
+        sensor.nextSample();
 
-    if (fingerOffCount >= DEBOUNCE_OFF_SAMPLES) {
-        if (currentState == STATE_MEASURING || currentState == STATE_STARTING) {
-            Serial.println("[IoT] Nhac tay qua som -> Huy phien do");
-            apiAbortSession();
-            showLcd("NHAC TAY QUA SOM", "GIU YEN 3-5 GIAY");
-            playVoice(AUDIO_EARLY_RELEASE);
-            currentState = STATE_IDLE;
-            showLcd("DAT TAY LEN CAM", "BIEN DE BAT DAU");
-        } else if (currentState == STATE_WAIT_RELEASE) {
-            currentState = STATE_IDLE;
-            showLcd("DAT TAY LEN CAM", "BIEN DE BAT DAU");
+        // 5. Xử lý nhấc ngón tay (Debounce chống rung 0.5s ở 50 Hz)
+        if ((int32_t)irVal < FINGER_OFF_THRESHOLD) {
+            fingerOffCount++;
+        } else {
+            fingerOffCount = 0;
         }
-        fingerOffCount = 0;
-        beatCount = 0;
-        minIR = 999999; maxIR = 0; minRed = 999999; maxRed = 0;
-        sumIR = 0; sumRed = 0; sampleCount = 0;
-        return;
-    }
 
-    // 6. Máy trạng thái (FSM)
-    switch (currentState) {
-        case STATE_IDLE: {
-            if (irVal < FINGER_ON_THRESHOLD) break;
+        if (fingerOffCount >= DEBOUNCE_OFF_SAMPLES) {
+            if (currentState == STATE_MEASURING || currentState == STATE_STARTING) {
+                Serial.println("[IoT] Nhac tay qua som -> Huy phien do");
+                apiAbortSession();
+                showLcd("NHAC TAY QUA SOM", "GIU YEN 5-6 GIAY");
+                playVoice(AUDIO_EARLY_RELEASE);
+                delay(900);
+                currentState = STATE_IDLE;
+                showLcd("DAT TAY LEN CAM", "BIEN DE BAT DAU");
+            } else if (currentState == STATE_WAIT_RELEASE) {
+                currentState = STATE_IDLE;
+                showLcd("DAT TAY LEN CAM", "BIEN DE BAT DAU");
+            }
+            fingerOffCount = 0;
+            measureAttempt = 0;
+            resetMeasurementBuffers(PPG_WARMUP_SAMPLES);
+            sensor.clearFIFO();
+            return;
+        }
 
-            Serial.println("\n[IoT] Phat hien cham ngon tay -> Kich hoat phien cham cong!");
-            showLcd("DANG NHAN DIEN", "KHUON MAT...");
-            playVoice(AUDIO_TOUCH_START);
-            currentState = STATE_STARTING;
-            stateTimer = now;
-            currentMaNV = 0;
-            currentSessionId = "";
-            faceMatched = false;
-            currentUserName = "";
+        // 6. Máy trạng thái (FSM)
+        switch (currentState) {
+            case STATE_IDLE: {
+                if ((int32_t)irVal < FINGER_ON_THRESHOLD) break;
 
-            if (apiStartSession()) {
-                Serial.printf("[IoT] Ket qua AI (:8082): Nhan vien '%s' (matched=%d)\n", currentUserName.c_str(), faceMatched);
-                if (faceMatched) {
-                    showLcd("CHAO: " + currentUserName.substring(0, 10), "GIU TAY DO 3-5s");
+                Serial.println("\n[IoT] Phat hien cham ngon tay -> Kich hoat phien cham cong!");
+                showLcd("DANG NHAN DIEN", "KHUON MAT...");
+                playVoice(AUDIO_TOUCH_START);
+                currentState = STATE_STARTING;
+                stateTimer = millis();
+                currentMaNV = 0;
+                currentSessionId = "";
+                faceMatched = false;
+                currentUserName = "";
+
+                if (apiStartSession()) {
+                    Serial.printf("[IoT] Ket qua AI (:8082): Nhan vien '%s' (matched=%d)\n", currentUserName.c_str(), faceMatched);
+                    if (faceMatched) {
+                        // In LCD đúng 1 lần trước khi đo; KHÔNG chuyển bus I2C trong lúc thu 50 Hz!
+                        showLcd("CHAO: " + currentUserName, "GIU YEN TAY 5-6s");
+                    } else {
+                        showLcd("CHUA NHAN DIEN", "NHIN THANG CAM!");
+                        playVoice(AUDIO_FACE_NOT_FOUND);
+                        currentState = STATE_WAIT_RELEASE;
+                        sensor.clearFIFO();
+                        return;
+                    }
                 } else {
-                    showLcd("CHUA RO MAT", "NHIN THANG CAM!");
-                    playVoice(AUDIO_EARLY_RELEASE);
+                    Serial.println("[IoT] Khong ket noi duoc IoT API (:8082)!");
+                    showLcd("LOI KET NOI", "KIEM TRA :8082");
+                    playVoice(AUDIO_SERVER_ERROR);
                     currentState = STATE_WAIT_RELEASE;
+                    sensor.clearFIFO();
+                    return;
+                }
+
+                // Sửa Bug #1: luôn lấy millis() MỚI sau khi apiStartSession() kết thúc!
+                measureAttempt = 0;
+                measuredBpm = 0;
+                measuredSpo2 = 0.0f;
+                resetMeasurementBuffers(PPG_WARMUP_SAMPLES);
+                sensor.clearFIFO();
+                currentState = STATE_MEASURING;
+                stateTimer = millis();
+                return; // Thoát vòng while cũ vì FIFO vừa được clear
+            }
+
+            case STATE_MEASURING: {
+                // Giai đoạn 1: Warm-up bỏ quá độ áp lực ngón tay
+                if (warmupCount < warmupTarget) {
+                    warmupCount++;
                     break;
                 }
-            } else {
-                Serial.println("[IoT] Khong ket noi duoc IoT API (:8082)!");
-                showLcd("LOI KET NOI", "KIEM TRA :8082");
-                playVoice(AUDIO_SERVER_ERROR);
-                currentState = STATE_WAIT_RELEASE;
-                break;
-            }
 
-            sensor.clearFIFO();
-            currentState = STATE_MEASURING;
-            stateTimer = now;
-            beatCount = 0;
-            minIR = 999999; maxIR = 0; minRed = 999999; maxRed = 0;
-            sumIR = 0; sumRed = 0; sampleCount = 0;
-            lastPeakTime = 0;
-            prevW_IR = 0;
-            break;
-        }
-
-        case STATE_MEASURING: {
-            if (irVal < minIR) minIR = irVal;
-            if (irVal > maxIR) maxIR = irVal;
-            if (redVal < minRed) minRed = redVal;
-            if (redVal > maxRed) maxRed = redVal;
-            sumIR += irVal;
-            sumRed += redVal;
-            sampleCount++;
-
-            if (checkForBeat(irVal)) {
-                if (lastPeakTime > 0) {
-                    unsigned long ibi = now - lastPeakTime;
-                    if (ibi >= 300 && ibi <= 1500) {
-                        int bpm = 60000 / ibi;
-
-                        if (bpm >= 45 && bpm <= 140) {
-                            float dcIR  = sumIR / (sampleCount > 0 ? sampleCount : 1);
-                            float dcRed = sumRed / (sampleCount > 0 ? sampleCount : 1);
-                            float acIR  = (maxIR - minIR) / 2.0;
-                            float acRed = (maxRed - minRed) / 2.0;
-
-                            float spo2 = 98.0;
-                            if (dcIR > 0 && acIR > 0 && dcRed > 0) {
-                                float R = (acRed / dcRed) / (acIR / dcIR);
-                                spo2 = 110.0 - 25.0 * R;
-                                if (spo2 > 100.0) spo2 = 99.0;
-                                if (spo2 < 85.0)  spo2 = 88.0;
-                            }
-
-                            bpmHistory[beatCount] = bpm;
-                            spo2History[beatCount] = spo2;
-                            beatCount++;
-
-                            Serial.printf("[IoT] Nhip %d/3: BPM=%d, SpO2=%.1f%%\n", beatCount, bpm, spo2);
-                            showLcd((faceMatched ? currentUserName.substring(0, 10) : "DANG DO..."),
-                                    "NHIP: " + String(beatCount) + "/3 (" + String(bpm) + ")");
-
-                            if (beatCount >= 3) {
-                                currentState = STATE_SENDING;
-                                stateTimer = now;
-                                break;
-                            }
-
-                            minIR = 999999; maxIR = 0; minRed = 999999; maxRed = 0;
-                            sumIR = 0; sumRed = 0; sampleCount = 0;
-                        }
-                    }
+                // Giai đoạn 2: Thu liên tục 250 mẫu @ 50 Hz (5.0s) không ngắt I2C LCD
+                if (bufIdx < PPG_WINDOW_SAMPLES) {
+                    irBuf[bufIdx]  = irVal;
+                    redBuf[bufIdx] = redVal;
+                    bufIdx++;
                 }
-                lastPeakTime = now;
-            }
 
-            if (now - stateTimer > 7000) {
-                if (beatCount == 0) {
-                    Serial.println("[IoT] Khong bat duoc nhip tim sau 7 giay -> Huy phien do!");
+                if (bufIdx >= PPG_WINDOW_SAMPLES) {
+                    PpgResult res;
+                    if (analyzePpgWindow(res, measureAttempt + 1)) {
+                        measuredBpm  = res.bpm;
+                        measuredSpo2 = res.spo2;
+                        currentState = STATE_SENDING;
+                        stateTimer   = millis();
+                        return;
+                    }
+
+                    // Nếu cửa sổ 1 nhiễu/ấn mạnh, tự nhắc LCD và đo lại lượt 2
+                    if (measureAttempt + 1 < PPG_MAX_ATTEMPTS) {
+                        measureAttempt++;
+                        const char* hint = (strcmp(res.reason, "WEAK_SIGNAL") == 0)
+                            ? "AN NHE NGON TAY"
+                            : "GIU YEN NGON TAY";
+                        showLcd(hint, "DO LAI LAN 2...");
+                        resetMeasurementBuffers(PPG_RETRY_WARMUP);
+                        sensor.clearFIFO();
+                        stateTimer = millis();
+                        return;
+                    }
+
+                    // Thất bại sau 2 lượt -> hủy phiên đo sạch sẽ và báo rõ lý do
+                    Serial.printf("[IoT] Do that bai sau %d luot (ly do: %s) -> Huy phien!\n",
+                                  PPG_MAX_ATTEMPTS, res.reason);
+                    apiAbortSession();
+                    const char* failHint = (strcmp(res.reason, "WEAK_SIGNAL") == 0)
+                        ? "AN NHE & DAT DUNG"
+                        : "GIU YEN NGON TAY";
+                    showLcd("DO THAT BAI", failHint);
+                    playVoice(AUDIO_EARLY_RELEASE);
+                    currentState = STATE_WAIT_RELEASE;
+                    sensor.clearFIFO();
+                    return;
+                }
+
+                // Hard timeout an toàn (12s/lượt) phòng treo phần cứng I2C
+                if (millis() - stateTimer > 12000UL) {
+                    Serial.println("[IoT] Timeout thu mau MAX30102 (>12s) -> Huy phien do!");
                     apiAbortSession();
                     showLcd("DO THAT BAI", "DAT LAI NGON TAY");
                     playVoice(AUDIO_EARLY_RELEASE);
                     currentState = STATE_WAIT_RELEASE;
-                    break;
+                    sensor.clearFIFO();
+                    return;
                 }
-                Serial.println("[IoT] Hoan tat do sau thoi gian giu tay on dinh.");
-                currentState = STATE_SENDING;
-                stateTimer = now;
                 break;
             }
-            break;
-        }
 
-        case STATE_SENDING: {
-            int finalBpm = getMedianInt(bpmHistory, (beatCount >= 3 ? 3 : beatCount));
-            float finalSpo2 = getMedianFloat(spo2History, (beatCount >= 3 ? 3 : beatCount));
+            case STATE_SENDING: {
+                showLcd("DANG DONG BO...", "LUU CSDL...");
+                Serial.printf("\n[IoT] Gui ket qua sinh trac hoc: BPM=%d, SpO2=%.1f%%\n", measuredBpm, measuredSpo2);
 
-            showLcd("DANG DONG BO...", "LUU CSDL...");
-            Serial.printf("\n[IoT] Gui ket qua sinh trac hoc: BPM=%d, SpO2=%.1f%%\n", finalBpm, finalSpo2);
+                String action = "";
+                String message = "";
+                String healthStatus = "";
+                String lcdLine1 = "";
+                int httpCode = 0;
+                bool ok = false;
 
-            String action = "";
-            String message = "";
-            int httpCode = 0;
-            bool ok = false;
-
-            if (isValidHexSessionId(currentSessionId)) {
-                ok = apiSubmitBiometrics(finalBpm, finalSpo2, action, message, httpCode);
-            } else {
-                httpCode = 422;
-            }
-
-            if (ok) {
-                Serial.printf("[IoT] Thanh cong! Action: %s, Msg: %s\n", action.c_str(), message.c_str());
-                showLcd("XONG: " + (action.length() > 0 ? action : "CHAM CONG"), 
-                        String(finalBpm) + " BPM - " + String(finalSpo2, 1) + "%");
-                if (finalBpm < 55 || finalBpm > 110 || finalSpo2 < 94.0) {
-                    playVoice(AUDIO_HEALTH_ALERT);
+                if (isValidHexSessionId(currentSessionId)) {
+                    ok = apiSubmitBiometrics(measuredBpm, measuredSpo2, action, message, healthStatus, lcdLine1, httpCode);
                 } else {
-                    playVoice(AUDIO_SUCCESS);
+                    httpCode = 422;
                 }
-            } else if (httpCode == 422) {
-                Serial.println("[IoT] Chua co phien nhan dien khuon mat (HTTP 422)!");
-                showLcd("CHUA QUET MAT!", "QUET MAT TRUOC");
-                playVoice(AUDIO_SERVER_ERROR);
-            } else {
-                Serial.printf("[IoT] Loi khi luu len server (HTTP %d)!\n", httpCode);
-                showLcd("LUU CSDL LOI", String(finalBpm) + "BPM " + String(finalSpo2, 0) + "%");
-                playVoice(AUDIO_SERVER_ERROR);
+
+                if (ok) {
+                    bool isWarning = (healthStatus == "WARNING") ||
+                        (healthStatus.length() == 0 &&
+                         (measuredBpm < HEALTH_BPM_MIN || measuredBpm > HEALTH_BPM_MAX || measuredSpo2 < HEALTH_SPO2_MIN));
+                    if (lcdLine1.length() == 0) {
+                        lcdLine1 = isWarning ? "CANH BAO SK!" : ("XONG: " + currentUserName);
+                    }
+                    Serial.printf("[IoT] Thanh cong! Action=%s, Status=%s, LCD='%s', Msg=%s\n",
+                                  action.c_str(), isWarning ? "WARNING" : "NORMAL", lcdLine1.c_str(), message.c_str());
+                    showLcd(lcdLine1, String(measuredBpm) + " BPM - " + String(measuredSpo2, 1) + "%");
+                    if (isWarning) {
+                        playVoice(AUDIO_HEALTH_ALERT);
+                    } else if (action == "CHECK_OUT") {
+                        playVoice(AUDIO_CHECKOUT_OK);
+                    } else if (action == "NO_SHIFT") {
+                        playVoice(AUDIO_NO_SHIFT);
+                    } else if (action == "ALREADY_RECORDED") {
+                        playVoice(AUDIO_ALREADY_RECORDED);
+                    } else {
+                        playVoice(AUDIO_CHECKIN_OK);
+                    }
+                } else if (httpCode == 422) {
+                    Serial.println("[IoT] Chua co phien nhan dien khuon mat (HTTP 422)!");
+                    showLcd("CHUA QUET MAT!", "QUET MAT TRUOC");
+                    playVoice(AUDIO_FACE_NOT_FOUND);
+                } else {
+                    Serial.printf("[IoT] Loi khi luu len server (HTTP %d)!\n", httpCode);
+                    showLcd("LUU CSDL LOI", String(measuredBpm) + "BPM " + String(measuredSpo2, 0) + "%");
+                    playVoice(AUDIO_SERVER_ERROR);
+                }
+
+                currentState = STATE_WAIT_RELEASE;
+                sensor.clearFIFO();
+                return;
             }
 
-            currentState = STATE_WAIT_RELEASE;
-            break;
+            case STATE_WAIT_RELEASE:
+            case STATE_STARTING:
+            case STATE_RESULT:
+            case STATE_WAIT_WIFI_SYNC:
+                break;
         }
-
-        case STATE_WAIT_RELEASE:
-            break;
+        yield();
     }
 }

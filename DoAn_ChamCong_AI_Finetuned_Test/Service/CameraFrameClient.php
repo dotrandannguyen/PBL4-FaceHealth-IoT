@@ -4,6 +4,7 @@ declare(strict_types=1);
 final class CameraFrameClient
 {
     private ?string $lastError = null;
+    private ?int $lastHttpStatus = null;
 
     private function frameUrl(): string
     {
@@ -41,9 +42,28 @@ final class CameraFrameClient
         return is_array($payload) ? $payload : [];
     }
 
+    /** Fetch a JPEG and its sequence from the single camera owner, retrying briefly on cold-start 503. */
+    public function captureSnapshotWithWarmup(int $maxAttempts = 10, int $delayUs = 450000): ?array
+    {
+        $attempts = max(1, $maxAttempts);
+        for ($attempt = 0; $attempt < $attempts; $attempt++) {
+            $snapshot = $this->captureSnapshot();
+            if ($snapshot !== null) {
+                return $snapshot;
+            }
+            if ($this->lastHttpStatus !== 503 || $attempt >= $attempts - 1) {
+                break;
+            }
+            usleep($delayUs);
+        }
+
+        return null;
+    }
+
     /** Fetch a JPEG and its sequence from the single camera owner. */
     public function captureSnapshot(): ?array
     {
+        $this->lastHttpStatus = null;
         $context = stream_context_create([
             'http' => [
                 'method' => 'GET',
@@ -54,6 +74,9 @@ final class CameraFrameClient
         ]);
         $image = @file_get_contents($this->frameUrl(), false, $context);
         $headers = $http_response_header ?? [];
+        if (isset($headers[0]) && preg_match('/^HTTP\/\S+\s+(\d{3})\b/', (string)$headers[0], $statusMatch)) {
+            $this->lastHttpStatus = (int)$statusMatch[1];
+        }
         $sequence = null;
         foreach ($headers as $header) {
             if (preg_match('/^X-Frame-Sequence:\s*(\d+)\s*$/i', $header, $matches)) {

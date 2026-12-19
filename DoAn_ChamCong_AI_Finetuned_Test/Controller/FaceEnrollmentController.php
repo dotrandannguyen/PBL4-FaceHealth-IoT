@@ -105,7 +105,8 @@ final class FaceEnrollmentController
             }
             // Verify the existing camera owner first. This only reads one frame
             // from CameraFrameClient; it never opens a second VideoCapture.
-            if ($this->camera->captureSnapshot() === null) {
+            // Retry briefly so a cold-start ESP32-CAM waking from idle can deliver its first frame.
+            if ($this->camera->captureSnapshotWithWarmup(10, 450000) === null) {
                 $this->jsonResponse([
                     'success' => false,
                     'code' => 'CAMERA_SOURCE_UNAVAILABLE',

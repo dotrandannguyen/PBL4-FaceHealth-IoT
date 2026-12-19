@@ -54,7 +54,7 @@ final class KioskController
 
         // Do not create an attendance session while the shared camera owner has
         // no fresh JPEG. This checks the existing Flask singleton only.
-        if ((new CameraFrameClient())->captureSnapshot() === null) {
+        if ((new CameraFrameClient())->captureSnapshotWithWarmup(8, 450000) === null) {
             $this->jsonResponse([
                 'success' => false,
                 'code' => 'CAMERA_SOURCE_UNAVAILABLE',

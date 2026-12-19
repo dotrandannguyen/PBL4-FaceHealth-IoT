@@ -136,15 +136,18 @@ def validate_stream_url(url: str) -> str:
 class Esp32MjpegSource(CameraSource):
     """Reconnectable MJPEG reader that exposes only recent, decoded JPEG frames."""
 
-    def __init__(self, url=DEFAULT_ESP32_STREAM_URL, stale_seconds=STALE_FRAME_SECONDS):
+    def __init__(self, url=DEFAULT_ESP32_STREAM_URL, stale_seconds=STALE_FRAME_SECONDS, startup_wait_seconds=2.5):
         self.url = validate_stream_url(url)
         self.stale_seconds = float(stale_seconds)
         self._lock = threading.Lock()
         self._running = True
         self._sequence = 0
         self._latest: FramePacket | None = None
+        self._first_frame_event = threading.Event()
         self._worker = threading.Thread(target=self._read_stream, daemon=True, name="ai1-esp32-mjpeg")
         self._worker.start()
+        if startup_wait_seconds and startup_wait_seconds > 0:
+            self._first_frame_event.wait(timeout=float(startup_wait_seconds))
 
     def is_opened(self) -> bool:
         return self._running
@@ -191,6 +194,9 @@ class Esp32MjpegSource(CameraSource):
             with self._lock:
                 self._sequence += 1
                 self._latest = FramePacket(frame, self._sequence, time.monotonic())
+            first_event = getattr(self, "_first_frame_event", None)
+            if first_event is not None:
+                first_event.set()
 
     def _read_stream(self) -> None:
         while self._running:
@@ -211,6 +217,9 @@ class Esp32MjpegSource(CameraSource):
 
     def release(self) -> None:
         self._running = False
+        first_event = getattr(self, "_first_frame_event", None)
+        if first_event is not None:
+            first_event.set()
         worker = self._worker
         if worker.is_alive():
             worker.join(timeout=3.5)

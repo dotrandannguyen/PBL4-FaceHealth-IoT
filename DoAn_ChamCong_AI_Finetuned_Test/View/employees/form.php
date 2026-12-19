@@ -194,7 +194,7 @@ $h = static fn(mixed $value): string => htmlspecialchars((string)($value ?? ''),
                 </div>
                 <div class="face-enrollment face-enrollment--admin-review">
                     <div class="face-enrollment-progress" data-face-guide data-state="adjust" aria-live="polite">
-                        <p class="face-enrollment-step" data-face-step>Bước 1/5 · Chính diện</p>
+                        <p class="face-enrollment-step" data-face-step>Đã chụp 0/5 · Đang chụp góc 1 (Chính diện)</p>
                         <p class="face-enrollment-feedback" data-face-feedback>Hướng dẫn góc trực tiếp sẽ hiển thị trên màn hình Kiosk.</p>
                         <ol class="face-pose-list" data-face-pose-list hidden aria-hidden="true"></ol>
                     </div>

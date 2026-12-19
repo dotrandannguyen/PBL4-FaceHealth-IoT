@@ -239,8 +239,8 @@
             const expectedPose = String(payload.expected_pose || '');
             const stepNumber = Math.min(5, captured + 1);
             enrollmentStep.textContent = state === 'AWAITING_CONFIRMATION'
-                ? 'Đã thu đủ 5/5 góc'
-                : `Góc ${stepNumber}/5 · ${enrollmentPoseLabels[expectedPose] || 'Đang xác định hướng'}`;
+                ? 'Đã chụp đủ 5 góc'
+                : `Đang chụp góc ${stepNumber} · ${enrollmentPoseLabels[expectedPose] || 'Đang xác định hướng'}`;
             const dynamicInstruction = window.AI1PoseGuidance && expectedPose
                 ? window.AI1PoseGuidance.kioskInstruction(payload, expectedPose, performance.now() - requestStarted)
                 : '';

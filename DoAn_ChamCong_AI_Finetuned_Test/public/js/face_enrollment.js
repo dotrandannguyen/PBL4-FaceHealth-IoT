@@ -225,7 +225,7 @@
     const renderStep = () => {
         const step = poses[captured];
         stepLabel.textContent = step
-            ? `Tiến độ thu mẫu ${captured + 1}/5`
+            ? `Đã chụp ${captured}/5 · Đang chụp góc ${captured + 1} (${step.label})`
             : 'Đã hoàn tất 5/5 mẫu';
         [...poseList.children].forEach((item, index) => {
             item.classList.toggle('is-complete', index < captured);
@@ -378,6 +378,7 @@
         const terminalWindow = /^[1-9]\d*$/.test(deviceId)
             ? window.open('about:blank', `attendance-terminal-${deviceId}`) : null;
         try {
+            feedback.textContent = 'Đang kết nối camera Kiosk…';
             showResult('Đang mở Kiosk để kết nối camera. Lần mở đầu có thể mất vài giây.', 'info');
             await beginEnrollment(selectedMode, terminalWindow);
         } catch (error) {

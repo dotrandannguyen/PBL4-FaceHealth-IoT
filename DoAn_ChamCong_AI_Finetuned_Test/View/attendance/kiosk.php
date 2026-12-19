@@ -38,10 +38,13 @@
             <section class="terminal-camera-section" aria-label="Camera chấm công">
                 <section class="terminal-enrollment-banner" data-terminal-enrollment hidden aria-live="polite">
                     <div class="terminal-enrollment-copy">
-                        <span class="terminal-enrollment-step" data-terminal-enrollment-step>Góc 1/5 · Nhìn thẳng</span>
+                        <span class="terminal-enrollment-step" data-terminal-enrollment-step>Đang chụp góc 1 · Nhìn thẳng</span>
                         <p class="terminal-enrollment-instruction" data-terminal-enrollment-message>Hãy nhìn vào camera.</p>
                     </div>
-                    <strong class="terminal-enrollment-progress" data-terminal-enrollment-progress>0/5</strong>
+                    <div class="terminal-enrollment-counter">
+                        <span class="terminal-enrollment-counter-label">Đã chụp</span>
+                        <strong class="terminal-enrollment-progress" data-terminal-enrollment-progress>0/5</strong>
+                    </div>
                 </section>
                 <div class="terminal-camera" data-terminal-camera-wrap>
                     <img data-terminal-camera alt="Hình ảnh trực tiếp từ camera chấm công" hidden>

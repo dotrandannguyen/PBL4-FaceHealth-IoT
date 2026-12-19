@@ -267,6 +267,8 @@ body {
 .terminal-enrollment-copy { min-width: 0; }
 .terminal-enrollment-step { display: block; color: var(--terminal-muted); font-size: clamp(15px, 1.6vw, 23px); font-weight: 700; }
 .terminal-enrollment-instruction { margin: 4px 0 0; font-size: clamp(19px, 2vw, 30px); font-weight: 750; line-height: 1.16; }
+.terminal-enrollment-counter { display: flex; flex-direction: column; align-items: flex-end; flex: 0 0 auto; line-height: 1.05; }
+.terminal-enrollment-counter-label { color: var(--terminal-muted); font-size: clamp(12px, 1.1vw, 15px); font-weight: 650; margin-bottom: 2px; }
 .terminal-enrollment-progress { flex: 0 0 auto; font-size: clamp(24px, 2.6vw, 40px); font-variant-numeric: tabular-nums; }
 
 .terminal-footer {

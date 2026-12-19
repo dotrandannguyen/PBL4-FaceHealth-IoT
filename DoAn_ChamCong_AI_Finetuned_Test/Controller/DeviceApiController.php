@@ -160,7 +160,8 @@ final class DeviceApiController
                 }
             }
             // Retry briefly so a cold-start ESP32-CAM waking from Standby can deliver its first frame.
-            $snapshot = (new CameraFrameClient())->captureSnapshotWithWarmup(8, 450000);
+            $cameraClient = new CameraFrameClient();
+            $snapshot = $cameraClient->captureSnapshotWithWarmup(8, 450000);
             if ($snapshot === null) {
                 $this->writeKioskTouchState(null);
                 $this->jsonResponse(['ok' => false, 'code' => 'CAMERA_SOURCE_UNAVAILABLE', 'message' => 'Không nhận được frame mới từ camera dùng chung.'], 503);

@@ -26,9 +26,10 @@
             clearContent();
         };
 
-        const show = ({ state, titleText, greetingText = '', messageText = '' }) => {
+        const show = ({ state, titleText, greetingText = '', messageText = '', durationMs = DISPLAY_MS }) => {
             clearTimer();
             const currentGeneration = ++generation;
+            const timeoutMs = Number.isFinite(durationMs) && durationMs > 0 ? durationMs : DISPLAY_MS;
             card.dataset.state = state || 'idle';
             title.textContent = titleText || '';
             greeting.textContent = greetingText;
@@ -43,7 +44,7 @@
                 overlay.hidden = true;
                 clearContent();
                 if (typeof onHidden === 'function') onHidden();
-            }, DISPLAY_MS);
+            }, timeoutMs);
         };
 
         return { show, hide, displayMs: DISPLAY_MS };

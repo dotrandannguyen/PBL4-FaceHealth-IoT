@@ -225,7 +225,8 @@ final class KioskController
         }
         $triggeredAt = isset($data['triggered_at']) ? (int)$data['triggered_at'] : 0;
         $age = time() - $triggeredAt;
-        if ($age < 0 || $age > 15) {
+        $ttl = in_array((string)($data['state'] ?? ''), ['RECOGNIZING', 'RESULT'], true) ? 25 : 15;
+        if ($age < 0 || $age > $ttl) {
             @unlink($path);
             $this->jsonResponse(['success' => true, 'active' => false], 200);
         }

@@ -57,7 +57,9 @@
     let enrollmentScanLock = false;
     let lastEnrollmentNotice = '';
     let touchActive = false;
+    let measuringHealth = false;
     let activeTriggerId = '';
+    let matchedTriggerId = '';
     let handledTriggerId = '';
     let touchTimer = null;
     let touchBusy = false;
@@ -69,11 +71,15 @@
         window.clearTimeout(autoScanTimer);
         autoScanTimer = null;
         if (!scanLocked && !enrollmentScanLock) {
+            measuringHealth = false;
+            matchedTriggerId = '';
             camera.hidden = true;
             resultFrame.hidden = true;
             cameraEmpty.hidden = false;
             cameraEmpty.textContent = 'Đặt ngón tay lên cảm biến để bật camera chấm công.';
             setStatus('Chờ đặt tay lên cảm biến', 'idle');
+            result.textContent = '';
+            result.hidden = true;
             hint.textContent = 'Camera đang ở chế độ nghỉ. Đặt tay lên cảm biến để bắt đầu.';
             hint.hidden = false;
         }
@@ -317,22 +323,42 @@
                     touchActive = true;
                     activeTriggerId = triggerId;
                     if (touchState === 'RECOGNIZING') {
+                        measuringHealth = false;
                         if (!scanLocked) {
                             setStatus('Đã phát hiện chạm tay · Đang nhận diện…', 'processing');
+                            result.textContent = '';
+                            result.hidden = true;
                             hint.hidden = true;
                             if (!previewEnabled) startPreview();
                         }
                     } else if (touchState === 'RESULT') {
-                        handledTriggerId = triggerId;
                         if (payload.matched === true) {
-                            const name = typeof payload.ho_ten === 'string' ? payload.ho_ten.trim() : '';
-                            const code = payload.ma_nv ? `Mã nhân viên: NV${String(payload.ma_nv).padStart(3, '0')}. Giữ yên tay 5-6 giây để đo sức khỏe.` : 'Giữ yên tay 5-6 giây để đo sức khỏe.';
-                            finish('preview', 'Đã nhận diện · Đang đo sức khỏe', code, name ? `Xin chào, ${name}!` : '');
+                            measuringHealth = true;
+                            if (!previewEnabled) startPreview();
+                            if (matchedTriggerId !== triggerId) {
+                                matchedTriggerId = triggerId;
+                                const name = typeof payload.ho_ten === 'string' ? payload.ho_ten.trim() : '';
+                                const code = payload.ma_nv
+                                    ? `Mã nhân viên: NV${String(payload.ma_nv).padStart(3, '0')} · Giữ yên tay 5–6 giây để đo nhịp tim & SpO₂.`
+                                    : 'Giữ yên tay 5–6 giây để đo nhịp tim & SpO₂.';
+                                setStatus(
+                                    name ? `Đã nhận diện: ${name} · Đang đo sức khỏe…` : 'Đã nhận diện · Đang đo sức khỏe…',
+                                    'processing'
+                                );
+                                result.textContent = code;
+                                result.hidden = false;
+                                hint.hidden = true;
+                            }
                         } else {
+                            handledTriggerId = triggerId;
+                            measuringHealth = false;
+                            matchedTriggerId = '';
                             finish('error', 'Chưa nhận diện được khuôn mặt', 'Vui lòng nhìn thẳng camera và thử lại.');
                         }
                     } else if (touchState === 'COMPLETED') {
                         handledTriggerId = triggerId;
+                        measuringHealth = false;
+                        matchedTriggerId = '';
                         const name = typeof payload.ho_ten === 'string' ? payload.ho_ten.trim() : '';
                         const vitals = (typeof payload.bpm === 'number' && typeof payload.spo2 === 'number')
                             ? `Nhịp tim: ${payload.bpm} BPM · SpO₂: ${Number(payload.spo2).toFixed(1)}%.`
@@ -365,10 +391,12 @@
                         const greeting = name
                             ? (attAction === 'CHECK_OUT' ? `Hẹn gặp lại, ${name}!` : `Xin chào, ${name}!`)
                             : '';
-                        finish(tone, title, detail, greeting);
+                        finish(tone, title, detail, greeting, 3200);
                     }
                 } else if (!isActive && touchActive) {
                     touchActive = false;
+                    measuringHealth = false;
+                    matchedTriggerId = '';
                     if (!scanLocked) enterStandby();
                 }
             }
@@ -424,7 +452,7 @@
                     resultFrame.hidden = true;
                     cameraEmpty.hidden = true;
                     hint.textContent = defaultHint;
-                    if (!scanLocked && status.dataset.state === 'offline') {
+                    if (!scanLocked && !measuringHealth && status.dataset.state === 'offline') {
                         setStatus(touchActive ? 'Đang nhận diện…' : 'Nhìn vào camera', touchActive ? 'processing' : 'idle');
                     }
                     if (!touchToWake && !scanLocked) scheduleAutoScan(500);
@@ -483,7 +511,7 @@
         if (previewRequest) previewRequest.abort();
     };
 
-    const finish = (state, title, details = '', greeting = '') => {
+    const finish = (state, title, details = '', greeting = '', durationMs) => {
         window.clearTimeout(enrollmentTimer);
         setStatus(title, state);
         status.hidden = true;
@@ -491,7 +519,7 @@
         result.hidden = true;
         hint.hidden = true;
         scanLocked = true;
-        resultUi?.show({ state, titleText: title, greetingText: greeting, messageText: details });
+        resultUi?.show({ state, titleText: title, greetingText: greeting, messageText: details, durationMs });
     };
 
     const readJson = async (response) => {

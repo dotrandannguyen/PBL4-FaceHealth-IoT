@@ -37,7 +37,6 @@ final class DashboardController
                     'checked_in' => 0,
                     'working' => 0,
                     'late' => 0,
-                    'early' => 0,
                     'not_checked' => 0,
                 ],
                 'attendance' => [],

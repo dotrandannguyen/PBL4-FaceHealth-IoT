@@ -50,7 +50,7 @@ test('employee enrollment is isolated in an on-demand dialog and never opens the
     assert.match(view, /data-face-device/);
     assert.match(view, /data-face-mode/);
     assert.doesNotMatch(view, /<div class="face-enrollment"[^>]*data-face-enrollment/);
-    assert.match(view, /Hình trực tiếp và hướng dẫn góc được hiển thị trên màn hình Kiosk/);
+    assert.match(view, /Xem hình và làm theo hướng dẫn trên màn hình chấm công/);
     assert.match(view, /data-face-begin/);
     assert.ok(js.includes('if (!root.open) root.showModal()'));
     assert.ok(js.includes("const { response, payload } = await post('face_enrollment_start'"));
@@ -68,4 +68,19 @@ test('employee face status distinguishes saved embeddings from the current regis
     assert.doesNotMatch(view, /embedding Fine-tuned|Mã mẫu|\$faceCount embedding/);
     assert.match(view, /Đăng ký khuôn mặt/);
     assert.match(view, /Cập nhật khuôn mặt/);
+});
+
+test('review keeps only cancel and save actions visible despite button display styles', () => {
+    const js = read('public/js/face_enrollment.js');
+    const css = read('public/css/app.css');
+    const review = js.match(/const showCompletedReview = [\s\S]*?\n    };/)?.[0] || '';
+    assert.match(review, /setSetupLocked\(true\)/);
+    for (const action of ['captureButton', 'manualFallbackButton', 'terminalLink']) {
+        assert.match(review, new RegExp(action + '\\.hidden = true'));
+    }
+    for (const action of ['cancelButton', 'completeButton']) {
+        assert.match(review, new RegExp(action + '\\.hidden = false'));
+    }
+    assert.match(css, /\.face-enrollment-actions > \[hidden\]\s*\{\s*display: none !important;/);
+    assert.match(css, /\.face-enrollment-feedback:empty\s*\{\s*display: none;/);
 });

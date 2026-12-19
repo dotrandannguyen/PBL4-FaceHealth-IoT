@@ -295,7 +295,8 @@ final class FaceEnrollmentController
         // Let an admin review/save them even if AI1 restarted after capture.
         if (($state['state'] ?? '') === 'AWAITING_CONFIRMATION'
             && count($state['samples'] ?? []) === count(self::POSES)) {
-            $duplicateCheck = $state['duplicate_check'] ?? $this->faceEmbeddings->checkDuplicate(
+            // Re-evaluate when reopening a completed batch instead of showing the old policy decision.
+            $duplicateCheck = $this->faceEmbeddings->checkDuplicate(
                 $employeeId,
                 $state['samples']
             );
@@ -718,7 +719,9 @@ final class FaceEnrollmentController
             $similarity = is_numeric($check['similarity'] ?? null)
                 ? number_format((float)$check['similarity'], 4, '.', '')
                 : null;
-            if ($isAdminReview && $candidateCode !== '') {
+            if (($check['code'] ?? '') === 'LOCAL_DUPLICATE_WARNING') {
+                $message = 'Có khả năng trùng khuôn mặt. Năm ảnh vẫn được giữ; xác nhận nếu muốn tiếp tục lưu.';
+            } elseif ($isAdminReview && $candidateCode !== '') {
                 $message = 'AI đã so sánh với gallery. Mẫu gần nhất là ' . $candidateCode
                     . (($check['candidate_name'] ?? '') !== '' ? ' · ' . $check['candidate_name'] : '')
                     . ($similarity !== null ? ' (cosine ' . $similarity . ', không phải xác suất).' : '.')
@@ -912,6 +915,11 @@ final class FaceEnrollmentController
                 $this->rememberDeviceEnrollmentNotice($deviceId, 'EXPIRED', 'Phiên đăng ký đã hết hạn.');
                 break;
             }
+            // From here this status response only reads the enrollment snapshot.
+            // Do not keep the session locked while waiting for AI or MySQL.
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                session_write_close();
+            }
             $captured = count($state['samples'] ?? []);
             $stateName = (string)($state['state'] ?? 'ENROLLING');
             $reason = (string)($state['status_reason'] ?? '');
@@ -1067,6 +1075,10 @@ final class FaceEnrollmentController
                 'frame_sequence' => is_int($frameSequence) ? $frameSequence : null,
                 'frame_timestamp' => $frameTimestamp,
                 'frame_age_ms' => $frameAgeMs,
+                'observation_age_ms' => is_numeric($aiState['updated_at'] ?? null)
+                    && is_finite((float)$aiState['updated_at']) && (float)$aiState['updated_at'] > 0
+                    ? max(0, (microtime(true) - (float)$aiState['updated_at']) * 1000) + ($frameAgeMs ?? 0)
+                    : null,
                 'face_bbox' => $faceBox,
                 'frame_width' => $frameWidth,
                 'frame_height' => $frameHeight,

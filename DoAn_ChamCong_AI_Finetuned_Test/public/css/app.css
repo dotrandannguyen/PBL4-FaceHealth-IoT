@@ -1920,6 +1920,14 @@ h2 {
     justify-content: flex-end;
 }
 
+.face-enrollment-actions > [hidden] {
+    display: none !important;
+}
+
+.face-enrollment-feedback:empty {
+    display: none;
+}
+
 .face-enrollment-result {
     margin-top: 14px;
 }

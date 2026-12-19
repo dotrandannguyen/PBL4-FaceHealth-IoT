@@ -8,7 +8,7 @@ require_once __DIR__ . '/LeaveSchedulePolicy.php';
 
 final class WorkSessionAttendanceService
 {
-    public function __construct(private PDO $pdo,private DateTimeZone $timezone,private int $earlyMinutes,private int $latestMinutes,private bool $allowEarlyCheckout,private int $minimumCheckoutMinutes,private ?Closure $clock=null){}
+    public function __construct(private PDO $pdo,private DateTimeZone $timezone,private int $earlyMinutes,private int $latestMinutes,private int $minimumCheckoutMinutes,private ?Closure $clock=null){}
 
     public function process(int $employeeId, int $deviceId, ?string $image, string $intent = 'AUTO'): array
     {
@@ -105,7 +105,7 @@ final class WorkSessionAttendanceService
                 if ($now < $in->modify('+' . $this->minimumCheckoutMinutes . ' minutes')) {
                     return $this->finish($ownsTransaction, $this->error('Vừa check-in; chưa thể kết thúc phiên.'));
                 }
-                if (!$this->allowEarlyCheckout && $now < $plannedEnd) {
+                if ($now < $plannedEnd) {
                     return $this->finish($ownsTransaction, $this->error('Chưa đến giờ kết thúc phiên theo lịch.'));
                 }
                 if (!$dao->close((int)$open['MaPhien'], $now, $image)) {

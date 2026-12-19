@@ -42,7 +42,7 @@ $pdo->exec(<<<'SQL'
         AnhVao BLOB,
         AnhRa BLOB
     );
-    INSERT INTO NhanVien VALUES (1, 'Chưa chấm'), (2, 'Đang làm'), (3, 'Về sớm'), (4, 'Hoàn tất'), (5, 'Bất thường'), (6, 'Chưa phân ca');
+    INSERT INTO NhanVien VALUES (1, 'Chưa chấm'), (2, 'Đang làm'), (3, 'Giờ ra cũ'), (4, 'Hoàn tất'), (5, 'Bất thường'), (6, 'Chưa phân ca');
     INSERT INTO CaLamViec VALUES (1, 'Ca ngày', '08:00:00', '17:00:00');
     INSERT INTO PhanCaNhanVien VALUES (1, 1, '2026-11-19'), (2, 1, '2026-11-19'),
         (3, 1, '2026-11-19'), (4, 1, '2026-11-19'), (5, 1, '2026-11-19');
@@ -62,7 +62,6 @@ $cases = [
     'working' => [2],
     'late' => [2],
     'on_time_out' => [4],
-    'early' => [3],
     'completed' => [3, 4],
 ];
 
@@ -73,8 +72,6 @@ foreach ($cases as $status => $expectedIds) {
     assertAttendanceFilter($model->countDaily($date, null, null, $status) === count($expectedIds), "Daily {$status} count does not match rows.");
 }
 
-$historyRows = $model->findHistory($date, $date, null, null, 20, 0, 'early');
-assertAttendanceFilter(array_map(static fn(array $row): int => (int)$row['MaNV'], $historyRows) === [3], 'History early filter failed.');
 assertAttendanceFilter($model->countHistory($date, $date, null, null, 'late') === 1, 'History late count failed.');
 assertAttendanceFilter($model->countHistory($date, $date, null, null, 'not_checked') === 0, 'History incorrectly includes employees without a punch record.');
 $oneRow = $model->findDaily($date, null, null, 1, 0, null);

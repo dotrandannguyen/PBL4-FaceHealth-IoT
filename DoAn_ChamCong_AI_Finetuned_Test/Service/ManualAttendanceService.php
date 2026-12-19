@@ -104,8 +104,8 @@ final class ManualAttendanceService
                 }
                 $end=new DateTimeImmutable($row['DuKienRa'],$this->zone);
                 $in=new DateTimeImmutable($row['GioVao'],$this->zone);
-                if ($now<$end || $at<=$in || $at>$end->modify('+12 hours')) {
-                    throw new DomainException('Chỉ bổ sung lượt ra sau khi ca kết thúc; giờ ra thực tế phải sau giờ vào và không quá 12 giờ sau ca.');
+                if ($now<$end || $at<$end || $at<=$in || $at>$end->modify('+12 hours')) {
+                    throw new DomainException('Giờ ra phải từ lúc hết ca, sau giờ vào và không quá 12 giờ sau ca.');
                 }
                 $stamp=$at->format('Y-m-d H:i:s');
                 if ($repository->hasLaterCheckInBefore($employee,$id,$row['GioVao'],$stamp)) throw new DomainException('Giờ ra bị chồng lên lượt vào của ca khác.');

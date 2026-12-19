@@ -24,7 +24,7 @@ $rows[array_key_last($rows)]['TrangThaiRa']="Thi\u{1EBF}u ch\u{1EA5}m ra";
 $rows[0]['TrangThaiRa']="V\u{1EC1} s\u{1EDB}m (5 ph\u{00FA}t)";
 $sum=MonthlyAttendanceSummary::build($rows,$start,$end);
 ensure($sum['work_days']===12 && $sum['worked_seconds']===46800 && $sum['overtime_seconds']===1800,'All monthly rows, dedup days, omit open sessions and next month');
-ensure($sum['late']===1 && $sum['early']===1 && $sum['missing']===1,'Separate shift exceptions');
+ensure($sum['late']===1 && !array_key_exists('early',$sum) && $sum['missing']===1,'Separate shift exceptions');
 $legacy=MonthlyAttendanceSummary::build([['GioVao'=>'2028-02-10 08:00:00','GioRa'=>'2028-02-10 10:00:00']],$start,$end);
 ensure($legacy['work_days']===1 && $legacy['worked_seconds']===7200 && $legacy['overtime_seconds']===null,'Legacy hours without invented overtime');
 ensure(MonthlyAttendanceSummary::build([],$start,$end)['work_days']===0,'Empty month');

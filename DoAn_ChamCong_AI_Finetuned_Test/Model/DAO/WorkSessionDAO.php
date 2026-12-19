@@ -123,7 +123,7 @@ final class WorkSessionDAO
     public function close(int $sessionId,DateTimeImmutable $actualOut,?string $image): bool
     {
         $pdo=$this->db();$suffix=$pdo->getAttribute(PDO::ATTR_DRIVER_NAME)==='mysql'?' FOR UPDATE':'';
-        $find=$pdo->prepare('SELECT MaDot FROM PhienChamCongDot WHERE MaPhien=:session AND GioRa IS NULL ORDER BY MaDot DESC LIMIT 1'.$suffix);$find->execute(['session'=>$sessionId]);$dotId=$find->fetchColumn();
+        $find=$pdo->prepare('SELECT D.MaDot FROM PhienChamCongDot D JOIN PhienChamCong P ON P.MaPhien=D.MaPhien WHERE D.MaPhien=:session AND D.GioRa IS NULL AND P.DuKienRa <= :out_at ORDER BY D.MaDot DESC LIMIT 1'.$suffix);$find->execute(['session'=>$sessionId,'out_at'=>$actualOut->format('Y-m-d H:i:s')]);$dotId=$find->fetchColumn();
         if($dotId===false)return false;
         $dot=$pdo->prepare('UPDATE PhienChamCongDot SET GioRa=:out_at,AnhRa=:image WHERE MaDot=:dot_id AND GioRa IS NULL');
         $dot->bindValue(':out_at',$actualOut->format('Y-m-d H:i:s'));$dot->bindValue(':image',$image,$image===null?PDO::PARAM_NULL:PDO::PARAM_LOB);$dot->bindValue(':dot_id',(int)$dotId,PDO::PARAM_INT);$dot->execute();

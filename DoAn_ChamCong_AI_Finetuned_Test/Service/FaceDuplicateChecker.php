@@ -62,7 +62,17 @@ final class FaceDuplicateChecker
             && ($result['reason'] ?? null) === 'THRESHOLD_NOT_CALIBRATED';
     }
 
-    /** True only for a real score comparison that lacks formal threshold calibration. */
+    /** Explicit local-clone policy; it never changes other deployments. */
+    private static function localDuplicateWarningEnabled(): bool
+    {
+        return getenv('AI1_LOCAL_DUPLICATE_WARNING_ONLY') === '1'
+            && getenv('APP_ENV') === 'local'
+            && getenv('MARIADB_HOST') === '127.0.0.1'
+            && getenv('MARIADB_DATABASE') === 'doan_chamcong_ai_finetuned_test'
+            && in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1', '::ffff:127.0.0.1'], true);
+    }
+
+    /** True only for a real comparison that requires an explicit Admin decision. */
     public static function isAdminReviewRequired(array $result): bool
     {
         $candidateId = filter_var($result['candidate_id'] ?? null, FILTER_VALIDATE_INT);
@@ -74,6 +84,7 @@ final class FaceDuplicateChecker
                 'CALIBRATION_REPORT_MISSING',
                 'CALIBRATION_DATA_INSUFFICIENT',
                 'CALIBRATION_TARGETS_NOT_MET',
+                'LOCAL_DUPLICATE_THRESHOLD_EXCEEDED',
             ], true)
             && is_int($candidateId) && $candidateId > 0
             && is_numeric($similarity) && is_finite((float)$similarity)
@@ -198,6 +209,27 @@ final class FaceDuplicateChecker
 
             if ($best === null) {
                 return $this->unavailable('GALLERY_EMPTY');
+            }
+            if (self::localDuplicateWarningEnabled()
+                && $this->modelName === 'buffalo_l_finetuned'
+                && $this->aggregation === 'max_5x5_cosine') {
+                $threshold = self::FINE_TUNED_TRIAL_DUPLICATE_HARD_BLOCK_SCORE;
+                if ($best['similarity'] < $threshold) {
+                    return [
+                        'status' => 'CLEAR', 'code' => 'BELOW_LOCAL_DUPLICATE_THRESHOLD',
+                        'reason' => '', 'message' => '', 'candidate_id' => null,
+                        'candidate_name' => null, 'similarity' => null, 'threshold' => $threshold,
+                        'threshold_calibrated' => false, 'manual_review_available' => false,
+                    ];
+                }
+                return [
+                    'status' => 'REVIEW_REQUIRED', 'code' => 'LOCAL_DUPLICATE_WARNING',
+                    'reason' => 'LOCAL_DUPLICATE_THRESHOLD_EXCEEDED',
+                    'message' => 'Có khả năng trùng khuôn mặt. Quản trị viên có thể xác nhận lưu.',
+                    ...$best, 'threshold' => $threshold, 'threshold_calibrated' => false,
+                    'manual_review_available' => true,
+                    'model' => $this->modelName, 'aggregation' => $this->aggregation,
+                ];
             }
             if ($this->modelName === 'buffalo_l_finetuned'
                 && $this->aggregation === 'max_5x5_cosine'

@@ -40,6 +40,7 @@ check($db->query('SELECT TrangThai FROM PhienChamCong')->fetchColumn()==='MISSIN
 refuse(fn()=>$svc->add(22,$day,null,'in','2026-12-02T09:00','Overwrite in',9));
 refuse(fn()=>$svc->add(23,$day,$id,'out','2026-12-02T17:00','Wrong employee',9));
 refuse(fn()=>$svc->add(22,$day,$id,'out','2026-12-02T08:00','Before check-in',9));
+refuse(fn()=>$svc->add(22,$day,$id,'out','2026-12-02T16:59','Before scheduled end',8));
 $svc->add(22,$day,$id,'out','2026-12-02T17:00','Sensor unavailable',8);
 refuse(fn()=>$svc->add(22,$day,$id,'out','2026-12-02T17:30','Overwrite out',8));
 $entry=$db->query('SELECT GioVao,GioRa,BoSungVao,BoSungRa FROM PhienChamCong')->fetch();

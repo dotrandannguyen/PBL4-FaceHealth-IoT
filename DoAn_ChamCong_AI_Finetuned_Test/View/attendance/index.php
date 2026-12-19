@@ -60,7 +60,6 @@ $pageUrl = static fn(int $targetPage): string => '/?' . http_build_query($pagina
                         <option value="working" <?= $status === 'working' ? 'selected' : '' ?>>Đang làm việc</option>
                         <option value="late" <?= $status === 'late' ? 'selected' : '' ?>>Đi trễ</option>
                         <option value="on_time_out" <?= $status === 'on_time_out' ? 'selected' : '' ?>>Ra đúng giờ</option>
-                        <option value="early" <?= $status === 'early' ? 'selected' : '' ?>>Về sớm</option>
                         <option value="completed" <?= $status === 'completed' ? 'selected' : '' ?>>Đã chấm vào và ra</option>
                     </select>
                     <?php if (isset($errors['status'])): ?><p class="field-error"><?= htmlspecialchars($errors['status'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></p><?php endif; ?>
@@ -87,7 +86,7 @@ $pageUrl = static fn(int $targetPage): string => '/?' . http_build_query($pagina
             <div><span>Người được phân ca</span><strong><?= (int)$attendanceSummary['assigned_people'] ?></strong></div>
             <div><span>Đúng giờ</span><strong><?= (int)$attendanceSummary['on_time'] ?></strong></div>
             <div><span>Đi trễ</span><strong><?= (int)$attendanceSummary['late'] ?></strong></div>
-            <div><span>Về sớm / thiếu lượt</span><strong><?= (int)$attendanceSummary['early'] ?> / <?= (int)$attendanceSummary['missing_due'] ?></strong></div>
+            <div><span>Thiếu lượt</span><strong><?= (int)$attendanceSummary['missing_due'] ?></strong></div>
         </div>
     <?php endif; ?>
 

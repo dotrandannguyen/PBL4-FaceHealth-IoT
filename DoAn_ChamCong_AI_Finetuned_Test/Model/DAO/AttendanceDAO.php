@@ -478,8 +478,6 @@ final class AttendanceDAO
                 . ' AND (((' . $end . ' <= ' . $start . ') AND (' . $in . ' < ' . $end . ')) OR ' . $in . ' > ' . $start . ')',
             'on_time_out' => ' AND CC.GioRa IS NOT NULL AND CLV.GioKetThuc IS NOT NULL AND NOT (' . $anomaly . ')'
                 . ' AND ' . $out . ' >= ' . $end,
-            'early' => ' AND CC.GioRa IS NOT NULL AND CLV.GioKetThuc IS NOT NULL AND NOT (' . $anomaly . ')'
-                . ' AND ' . $out . ' < ' . $end,
             'completed' => ' AND CC.GioVao IS NOT NULL AND CC.GioRa IS NOT NULL',
             default => throw new InvalidArgumentException('Invalid attendance status filter.'),
         };

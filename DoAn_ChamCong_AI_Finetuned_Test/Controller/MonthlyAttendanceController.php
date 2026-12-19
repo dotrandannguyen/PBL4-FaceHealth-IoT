@@ -90,7 +90,7 @@ final class MonthlyAttendanceController
             return;
         }
         fwrite($output, "\xEF\xBB\xBF");
-        fputcsv($output, ['Tháng', 'Mã nhân viên', 'Nhân viên', 'Ngày có đủ lượt', 'Giờ làm', 'Tăng ca', 'Đi trễ', 'Về sớm', 'Nghỉ chung (ngày)', 'Nghỉ phép (ngày)', 'Vắng ca'], ',', '"', '');
+        fputcsv($output, ['Tháng', 'Mã nhân viên', 'Nhân viên', 'Ngày có đủ lượt', 'Giờ làm', 'Tăng ca', 'Đi trễ', 'Nghỉ chung (ngày)', 'Nghỉ phép (ngày)', 'Vắng ca'], ',', '"', '');
         foreach ($report as $row) {
             $t = $row['totals'];
             fputcsv($output, [
@@ -101,7 +101,6 @@ final class MonthlyAttendanceController
                 MonthlyAttendanceSummary::formatDuration($t['worked_seconds']),
                 MonthlyAttendanceSummary::formatDuration($t['overtime_seconds']),
                 $t['late'],
-                $t['early'],
                 $t['holidays'],
                 $t['leave_days'],
                 $t['absent'],

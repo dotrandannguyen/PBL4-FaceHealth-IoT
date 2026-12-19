@@ -25,9 +25,9 @@ $pdo->exec("INSERT INTO VaiTro VALUES(2,'Nhân viên'); INSERT INTO NhanVien VAL
 $pdo->exec("INSERT INTO CaLamViec VALUES(1,'Hành chính','08:00:00','17:00:00','THUONG',1),(2,'Tăng ca','17:00:00','19:00:00','TANG_CA',1),(3,'Đêm','22:00:00','06:00:00','THUONG',1),(4,'Tăng ca liền','06:00:00','08:00:00','TANG_CA',1)");
 $pdo->exec("INSERT INTO PhanCaNhanVien VALUES(101,22,1,'2026-12-03'),(103,22,3,'2026-12-03'),(104,22,4,'2026-12-04')");
 ensure(WorkSessionDAO::schemaAvailable($pdo),'fixture ledger schema must be detected');
-$now='2026-12-03 08:00:00';$service=new WorkSessionAttendanceService($pdo,$tz,15,720,true,0,static function()use(&$now,$tz){return new DateTimeImmutable($now,$tz);});
+$now='2026-12-03 08:00:00';$service=new WorkSessionAttendanceService($pdo,$tz,15,720,0,static function()use(&$now,$tz){return new DateTimeImmutable($now,$tz);});
 $result=$service->process(22,1,'fixture-jpeg','CHECK_IN');ensure($result['action']==='checkin','initial check-in should create one session');
-$again=new WorkSessionAttendanceService($pdo,$tz,15,720,true,0,static fn()=>new DateTimeImmutable('2026-12-03 08:00:20',$tz));$againResult=$again->process(22,1,'fixture-jpeg','CHECK_IN');ensure($againResult['action']==='active','continuous recognition must not toggle to checkout');
+$again=new WorkSessionAttendanceService($pdo,$tz,15,720,0,static fn()=>new DateTimeImmutable('2026-12-03 08:00:20',$tz));$againResult=$again->process(22,1,'fixture-jpeg','CHECK_IN');ensure($againResult['action']==='active','continuous recognition must not toggle to checkout');
 $beforeOt=$pdo->query('SELECT DuKienRa FROM PhienChamCong WHERE MaPhien='.(int)$result['MaPhien'])->fetchColumn();ensure($beforeOt==='2026-12-03 17:00:00','initial regular session should end at the assigned regular shift');
 $now='2026-12-03 16:50:00';
 (new ShiftDAO($pdo))->saveAssignment(22,2,'2026-12-03');
@@ -39,21 +39,23 @@ ensure($shiftDao->updateShift(1,'Hành chính','08:30:00','17:00:00')==='time_lo
 $unassign=$shiftDao->unassignAssignment(101);ensure($unassign['status']==='attendance_exists','an assignment linked to a work session must not be deleted');
 $updateBlocked=false;try{$shiftDao->updateAssignmentShift(101,2);}catch(InvalidArgumentException $e){$updateBlocked=true;}ensure($updateBlocked,'a work-session-linked assignment must not be moved to another shift');
 ensure($shiftDao->deleteShift(1)==='used','a shift referenced by legacy or session attendance must not be deleted');
-$now='2026-12-03 17:05:00';$checkout=$service->process(22,1,'fixture-jpeg-out','CHECK_OUT');ensure($checkout['action']==='checkout','explicit checkout should close the session');
-$report=(new WorkSessionReportService($pdo,$tz,static fn()=>new DateTimeImmutable('2026-12-03 17:06:00',$tz)))->page('2026-12-03','2026-12-03',22,null,null,20,0);
-$workedRows=array_values(array_filter($report['rows'],static fn($r)=>$r['MaPhien']!==null));ensure(count($workedRows)===1,'two adjacent assignments must render as one persisted work session');ensure($workedRows[0]['TenCa']==='Hành chính + Tăng ca','session history should display linked regular and overtime shifts');ensure($workedRows[0]['OvertimeSeconds']===300,'overtime duration should be allocated from actual overlap');ensure($workedRows[0]['GioRa']==='2026-12-03 17:05:00','history should preserve actual checkout');
+$now='2026-12-03 18:59:59';$blockedOut=$service->process(22,1,'fixture-early-out','CHECK_OUT');ensure(($blockedOut['status']??'')==='error','checkout before end must not write');
+ensure(!(new WorkSessionDAO($pdo))->close((int)$result['MaPhien'],new DateTimeImmutable('2026-12-03 18:59:59',$tz),null),'storage must not write a checkout before the scheduled end');
+$now='2026-12-03 19:00:00';$checkout=$service->process(22,1,'fixture-jpeg-out','CHECK_OUT');ensure($checkout['action']==='checkout','explicit checkout should close the session');
+$report=(new WorkSessionReportService($pdo,$tz,static fn()=>new DateTimeImmutable('2026-12-03 19:01:00',$tz)))->page('2026-12-03','2026-12-03',22,null,null,20,0);
+$workedRows=array_values(array_filter($report['rows'],static fn($r)=>$r['MaPhien']!==null));ensure(count($workedRows)===1,'two adjacent assignments must render as one persisted work session');ensure($workedRows[0]['TenCa']==='Hành chính + Tăng ca','session history should display linked regular and overtime shifts');ensure($workedRows[0]['OvertimeSeconds']===7200,'overtime duration should be allocated from actual overlap');ensure($workedRows[0]['GioRa']==='2026-12-03 19:00:00','history should preserve actual checkout');
 
 // Previous-day overnight shift is included in the next day's recognition window and merges its adjacent OT.
 $pdo->exec('DELETE FROM PhienChamCongPhanCa; DELETE FROM PhienChamCongDot; DELETE FROM PhienChamCong;');
 $now='2026-12-04 00:08:00';$overnight=$service->process(22,1,'fixture-night','CHECK_IN');ensure($overnight['action']==='checkin','post-midnight check-in should use the prior date overnight schedule');
 $nightRow=$pdo->query('SELECT DuKienVao,DuKienRa FROM PhienChamCong ORDER BY MaPhien DESC LIMIT 1')->fetch();ensure($nightRow['DuKienVao']==='2026-12-03 22:00:00'&&$nightRow['DuKienRa']==='2026-12-04 08:00:00','overnight and adjoining OT should produce correct planned session bounds');
-$nightSessionId=(int)$overnight['MaPhien'];
+$nightSessionId=(int)$overnight['MaPhien'];$now='2026-12-04 07:59:59';$blockedNight=$service->process(22,1,'fixture-night-out','CHECK_OUT');ensure(($blockedNight['status']??'')==='error','merged overnight and adjacent overtime cannot close before the final planned end');
 
 // Missing-out is closed as a status before a later valid session is accepted.
 $stmt=$pdo->prepare("UPDATE PhienChamCong SET DuKienRa='2026-12-04 08:00:00' WHERE MaPhien=:id");$stmt->execute(['id'=>$nightSessionId]);
 $now='2026-12-04 21:00:00';
 $pdo->exec("INSERT INTO CaLamViec VALUES(5,'Tối','21:00:00','23:00:00','THUONG',1); INSERT INTO PhanCaNhanVien(MaNV,MaCa,NgayLamViec) VALUES(22,5,'2026-12-04')");
-$later=new WorkSessionAttendanceService($pdo,$tz,15,720,true,0,static fn()=>new DateTimeImmutable('2026-12-04 21:00:00',$tz));$laterResult=$later->process(22,1,'fixture-later','CHECK_IN');ensure($laterResult['action']==='checkin','next valid schedule should start after overdue open session is marked missing out');
+$later=new WorkSessionAttendanceService($pdo,$tz,15,720,0,static fn()=>new DateTimeImmutable('2026-12-04 21:00:00',$tz));$laterResult=$later->process(22,1,'fixture-later','CHECK_IN');ensure($laterResult['action']==='checkin','next valid schedule should start after overdue open session is marked missing out');
 $stmt=$pdo->prepare('SELECT TrangThai FROM PhienChamCong WHERE MaPhien=:id');$stmt->execute(['id'=>$nightSessionId]);$status=$stmt->fetchColumn();ensure($status==='MISSING_OUT','stale session must be marked missing-out and never receive a fabricated checkout');
 $dashboard=(new DashboardDAO($pdo))->findOverview('2026-12-03');ensure(count($dashboard['weekly'])===7,'dashboard should return seven ledger-based daily buckets');ensure($dashboard['summary']['assigned_today']===1,'dashboard should summarize distinct scheduled people from the ledger');ensure(count(array_filter($dashboard['attendance'],static fn($row)=>!empty($row['Timeline'])))>=1,'dashboard rows should include the schedule timeline');
 $myDao=new MyDAO($pdo);$history=$myDao->findAttendanceHistory(22,'2026-12-03','2026-12-04',20,0);ensure(count($history)>=2,'employee self-service history should read scheduled work sessions');$evidenceRow=array_values(array_filter($history,static fn($r)=>($r['HasImageIn']??0)===1&&($r['MaCC']??null)!==null))[0]??null;ensure($evidenceRow!==null,'self-service history should expose persisted session evidence metadata');ensure($myDao->findOwnedEvidence($nightSessionId,22,'in',true)==='fixture-night','employee may retrieve their own session evidence');ensure($myDao->findOwnedEvidence($nightSessionId,99,'in',true)===null,'session evidence must remain isolated by employee identity');ensure(!empty($myDao->findToday(22,'2026-12-04')['sessions']),'employee today view should include overnight/next-day sessions');
@@ -64,7 +66,7 @@ $pdo->exec("DELETE FROM PhienChamCongPhanCa; DELETE FROM PhienChamCongDot; DELET
 $pdo->exec("INSERT INTO CaLamViec VALUES(10,'Sáng','08:00:00','12:00:00','THUONG',1),(11,'Chiều','12:31:00','17:00:00','THUONG',1)");
 $pdo->exec("INSERT INTO PhanCaNhanVien VALUES(201,22,10,'2026-12-03'),(202,22,11,'2026-12-03')");
 $now='2026-12-03 08:00:00';
-$auto=new WorkSessionAttendanceService($pdo,$tz,15,720,true,0,static function()use(&$now,$tz){return new DateTimeImmutable($now,$tz);});
+$auto=new WorkSessionAttendanceService($pdo,$tz,15,720,0,static function()use(&$now,$tz){return new DateTimeImmutable($now,$tz);});
 $events=[];
 $events[]=$auto->process(22,1,'in-1','AUTO')['action'];
 $now='2026-12-03 08:00:20';

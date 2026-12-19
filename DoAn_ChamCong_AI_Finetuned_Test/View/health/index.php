@@ -49,7 +49,11 @@ $healthPageUrl = static function (int $targetPage) use ($baseQuery): string {
             <div class="table-scroll"><table class="employee-table data-table">
                 <caption class="visually-hidden">Lịch sử sức khỏe</caption>
                 <thead><tr><th>Mã NV</th><th>Họ tên</th><th>Nhịp tim</th><th>SpO₂</th><th>Trạng thái</th><th>Thời gian</th></tr></thead>
-                <tbody><?php foreach ($healthRows as $record): $employeeId = (int)$record['MaNV']; $expId = isset($record['MaBieuHien']) ? (int)$record['MaBieuHien'] : 0; $fatigueDisplay = $expId === 2 ? 'Mệt mỏi' : ($expId === 1 ? 'Bình thường' : '--'); ?>
+                <tbody><?php foreach ($healthRows as $record): $employeeId = (int)$record['MaNV']; $fatigueDisplay = match ((int)($record['MaBieuHien'] ?? 0)) {
+                    1 => 'Bình thường',
+                    2 => 'Mệt mỏi',
+                    default => 'Chưa có kết quả',
+                }; ?>
                     <tr><td data-label="Mã nhân viên"><span class="employee-code">NV<?= str_pad((string)$employeeId, 3, '0', STR_PAD_LEFT) ?></span></td><td data-label="Họ tên"><?= $h($record['HoTen']) ?></td><td data-label="Nhịp tim"><?= $record['NhipTim'] === null ? '--' : $h($record['NhipTim']) . ' bpm' ?></td><td data-label="SpO₂"><?= $record['SpO2'] === null ? '--' : $h($record['SpO2']) . ' %' ?></td><td data-label="Trạng thái"><?= $h($fatigueDisplay) ?></td><td data-label="Thời gian"><?= $record['ThoiGian'] === null ? '--' : $h((new DateTimeImmutable((string)$record['ThoiGian']))->format('d/m/Y H:i')) ?></td></tr>
                 <?php endforeach; ?></tbody>
             </table></div>

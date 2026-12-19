@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../Database/Database.php';
 require_once __DIR__ . '/WorkSessionDAO.php';
+require_once __DIR__ . '/HealthDAO.php';
 require_once __DIR__ . '/../../Service/WorkSessionReportService.php';
 
 final class MyDAO
@@ -165,8 +166,9 @@ final class MyDAO
     /** Lấy lịch sử sức khỏe thuộc riêng một nhân viên. */
     public function findHealth(int $employeeId): array
     {
-        $statement = $this->pdo()->prepare(<<<'SQL'
-            SELECT SK.NhipTim, SK.SpO2, SK.ThoiGian
+        $statusProjection = HealthDAO::STATUS_PROJECTION_SQL;
+        $statement = $this->pdo()->prepare(<<<SQL
+            SELECT SK.NhipTim, SK.SpO2, SK.ThoiGian, {$statusProjection}
             FROM LichSuSucKhoe SK
             WHERE SK.MaNV = :employee_id
             ORDER BY SK.ThoiGian DESC, SK.MaSK DESC

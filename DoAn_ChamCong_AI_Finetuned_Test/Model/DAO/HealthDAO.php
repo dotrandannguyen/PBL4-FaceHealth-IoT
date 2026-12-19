@@ -5,6 +5,18 @@ require_once __DIR__ . '/../Database/Database.php';
 
 final class HealthDAO
 {
+    /** Match the nearest status by employee and time; SK is the health-reading alias. */
+    public const STATUS_PROJECTION_SQL = <<<'SQL'
+        (
+            SELECT TT.MaBieuHien
+            FROM LichSuTrangThai TT
+            WHERE TT.MaNV = SK.MaNV
+              AND ABS(TIMESTAMPDIFF(SECOND, TT.ThoiGian, SK.ThoiGian)) <= 90
+            ORDER BY ABS(TIMESTAMPDIFF(SECOND, TT.ThoiGian, SK.ThoiGian)) ASC, TT.MaTT DESC
+            LIMIT 1
+        ) AS MaBieuHien
+        SQL;
+
     /** Check the employee foreign-key target before accepting a device test reading. */
     public function employeeExists(int $employeeId): bool
     {
@@ -84,16 +96,10 @@ final class HealthDAO
         $totalRows = (int)$count->fetchColumn();
 
         $offset = ($page - 1) * $pageSize;
+        $statusProjection = self::STATUS_PROJECTION_SQL;
         $statement = $pdo->prepare(<<<SQL
             SELECT SK.MaSK, SK.MaNV, NV.HoTen, SK.NhipTim, SK.SpO2, SK.ThoiGian,
-                   (
-                       SELECT TT.MaBieuHien
-                       FROM LichSuTrangThai TT
-                       WHERE TT.MaNV = SK.MaNV
-                         AND ABS(TIMESTAMPDIFF(SECOND, TT.ThoiGian, SK.ThoiGian)) <= 90
-                       ORDER BY ABS(TIMESTAMPDIFF(SECOND, TT.ThoiGian, SK.ThoiGian)) ASC, TT.MaTT DESC
-                       LIMIT 1
-                   ) AS MaBieuHien
+                   {$statusProjection}
             {$fromSql}
             {$whereSql}
             ORDER BY SK.ThoiGian DESC, SK.MaSK DESC

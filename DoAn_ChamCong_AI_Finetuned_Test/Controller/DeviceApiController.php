@@ -15,6 +15,7 @@ require_once __DIR__ . '/../Service/CameraFrameClient.php';
 require_once __DIR__ . '/../Service/AttendanceCameraBinding.php';
 require_once __DIR__ . '/../Service/AttendanceService.php';
 require_once __DIR__ . '/../Service/IoTHealthSessionStore.php';
+require_once __DIR__ . '/../Security/LocalRequestGuard.php';
 
 final class DeviceApiController
 {
@@ -23,6 +24,7 @@ final class DeviceApiController
     /** Public connectivity probe for devices such as ESP32-CAM. */
     public function ping(): void
     {
+        $this->requireLocalDeviceNetwork();
         http_response_code(200);
         header('Content-Type: application/json; charset=utf-8');
         header('Cache-Control: no-store');
@@ -845,8 +847,7 @@ final class DeviceApiController
     /** Hardware APIs are local-only; reject requests proxied through Cloudflare. */
     private function requireLocalDeviceNetwork(): void
     {
-        if (!empty($_SERVER['HTTP_CF_RAY']) || !empty($_SERVER['HTTP_CF_CONNECTING_IP'])
-            || !empty($_SERVER['HTTP_CF_VISITOR']) || !empty($_SERVER['HTTP_CF_WORKER'])) {
+        if (LocalRequestGuard::isProxied()) {
             $this->jsonResponse(['ok'=>false,'code'=>'DEVICE_API_LOCAL_ONLY','message'=>'API thiết bị chỉ dùng trong mạng nội bộ.'],403);
         }
         if (!$this->isPrivateOrLoopbackAddress(trim((string)($_SERVER['REMOTE_ADDR'] ?? '')))) {

@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../Model/BO/FaceEmbeddingBO.php';
 require_once __DIR__ . '/AuthController.php';
 require_once __DIR__ . '/../Security/CsrfToken.php';
+require_once __DIR__ . '/../Security/LocalRequestGuard.php';
 require_once __DIR__ . '/../Service/AiClient.php';
 
 final class AiController
@@ -73,7 +74,7 @@ final class AiController
 
     private function isLoopbackRequest(): bool
     {
-        return in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1', '::ffff:127.0.0.1'], true);
+        return LocalRequestGuard::isDirectLoopback();
     }
 
     private function jsonResponse(array $payload, int $status = 200): void

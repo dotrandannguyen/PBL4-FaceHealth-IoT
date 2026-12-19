@@ -133,7 +133,7 @@ PYTHON;
             return null;
         }
         $statement = $this->connection()->prepare(<<<'SQL'
-            SELECT MaTK, TenDangNhap
+            SELECT MaTK, MaNV, TenDangNhap
             FROM TaiKhoan
             WHERE MaNV = :employee_id
             ORDER BY MaTK

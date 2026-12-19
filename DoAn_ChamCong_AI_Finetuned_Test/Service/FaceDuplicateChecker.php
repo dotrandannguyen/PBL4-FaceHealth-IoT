@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/../Security/LocalRequestGuard.php';
+
 /**
  * Duplicate-face decision for the active 512D embedding model.
  *
@@ -38,6 +40,9 @@ final class FaceDuplicateChecker
     public static function isLocalDemoBypassEnabled(?array $server = null): bool
     {
         $server ??= $_SERVER;
+        if (LocalRequestGuard::isProxied($server)) {
+            return false;
+        }
         $environment = strtolower(trim((string)(getenv('APP_ENV') ?: '')));
         if (!in_array($environment, ['local', 'development', 'dev'], true)
             || getenv('AI1_DEMO_ALLOW_UNCHECKED_ENROLLMENT') !== '1') {
@@ -69,7 +74,7 @@ final class FaceDuplicateChecker
             && getenv('APP_ENV') === 'local'
             && getenv('MARIADB_HOST') === '127.0.0.1'
             && getenv('MARIADB_DATABASE') === 'doan_chamcong_ai_finetuned_test'
-            && in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1', '::ffff:127.0.0.1'], true);
+            && LocalRequestGuard::isDirectLoopback();
     }
 
     /** True only for a real comparison that requires an explicit Admin decision. */

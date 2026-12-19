@@ -23,6 +23,7 @@ if (PHP_SAPI === 'cli-server') {
 
 require_once __DIR__ . '/Service/Environment.php';
 ProjectEnvironment::loadFile(__DIR__ . '/.env');
+require_once __DIR__ . '/Security/LocalRequestGuard.php';
 date_default_timezone_set('Asia/Ho_Chi_Minh');
 
 require_once __DIR__ . '/Controller/DeviceApiController.php';
@@ -32,7 +33,7 @@ $requestPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
 // Local demo UI events are only markers in the native Apache access log.
 // No payload, identity, input value, credentials or attendance changes.
 if (in_array($requestPath, ['/api/ui-event/tab', '/api/ui-event/button'], true)) {
-    $local = in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true);
+    $local = LocalRequestGuard::isDirectLoopback();
     $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
     $validOrigin = in_array($origin, ['http://127.0.0.1:8081', 'http://localhost:8081',
         'http://127.0.0.1:18081', 'http://localhost:18081'], true);
@@ -195,7 +196,7 @@ require_once __DIR__ . '/Security/CsrfToken.php';
 if (session_status() !== PHP_SESSION_ACTIVE) {
     ini_set('session.use_strict_mode', '1');
     ini_set('session.use_only_cookies', '1');
-    $isHttps = isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== '' && $_SERVER['HTTPS'] !== 'off';
+    $isHttps = LocalRequestGuard::isHttps();
     session_set_cookie_params([
         'lifetime' => 0,
         'path' => '/',

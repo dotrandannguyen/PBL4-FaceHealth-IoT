@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/Security/LocalRequestGuard.php';
+
 $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
 $allowed = [
     '/api/iot/start' => 'POST',
@@ -20,8 +22,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== $allowed[$path]) {
     echo json_encode(['ok' => false, 'code' => 'METHOD_NOT_ALLOWED']);
     return true;
 }
-if (!empty($_SERVER['HTTP_CF_RAY']) || !empty($_SERVER['HTTP_CF_CONNECTING_IP'])
-    || !empty($_SERVER['HTTP_CF_VISITOR']) || !empty($_SERVER['HTTP_CF_WORKER'])) {
+if (LocalRequestGuard::isProxied()) {
     http_response_code(403);
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode(['ok' => false, 'code' => 'DEVICE_API_LOCAL_ONLY']);

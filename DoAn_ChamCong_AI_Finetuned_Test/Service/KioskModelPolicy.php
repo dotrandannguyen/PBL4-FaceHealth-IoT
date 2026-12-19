@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/../Security/LocalRequestGuard.php';
+
 final class KioskModelPolicy
 {
     public static function allowsAutomaticAttendance(?string $manifestPath = null): bool
@@ -24,6 +26,6 @@ final class KioskModelPolicy
             && getenv('MARIADB_HOST') === '127.0.0.1'
             && getenv('MARIADB_DATABASE') === 'doan_chamcong_ai_finetuned_test'
             && getenv('MARIADB_USER') === 'pbl4_finetuned_app'
-            && in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true);
+            && LocalRequestGuard::isDirectLoopback();
     }
 }

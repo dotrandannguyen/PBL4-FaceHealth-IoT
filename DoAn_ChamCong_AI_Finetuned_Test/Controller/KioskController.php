@@ -8,6 +8,7 @@ require_once __DIR__ . '/../Model/BO/EmployeeBO.php';
 require_once __DIR__ . '/../Model/DeviceModel.php';
 require_once __DIR__ . '/../Service/AttendanceCameraBinding.php';
 require_once __DIR__ . '/../Security/CsrfToken.php';
+require_once __DIR__ . '/../Security/LocalRequestGuard.php';
 require_once __DIR__ . '/../Service/KioskAttendanceService.php';
 require_once __DIR__ . '/../Service/KioskModelPolicy.php';
 require_once __DIR__ . '/../Service/CameraFrameClient.php';
@@ -504,8 +505,9 @@ final class KioskController
 
     private function requireKioskAccess(): void
     {
-        $remote = (string)($_SERVER['REMOTE_ADDR'] ?? '');
-        if (getenv('KIOSK_AUTO_PILOT_ENABLED') === '1' && in_array($remote, ['127.0.0.1', '::1'], true)) return;
+        if (getenv('KIOSK_AUTO_PILOT_ENABLED') === '1' && LocalRequestGuard::isDirectLoopback()) {
+            return;
+        }
         AuthController::requireAdmin();
     }
 

@@ -420,19 +420,46 @@ final class ShiftDAO
         return $q->fetchColumn() !== false ? 'LoaiCa' : "'THUONG'";
     }
 
-    /** Regular shifts cannot be retroactively changed after a punch; a future overtime assignment may extend an open workday. */
+    /**
+     * Regular shifts cannot be retroactively changed after a punch; a future overtime
+     * assignment may extend an open workday, and a clearly separated later shift may be
+     * added on the same day as its own independent attendance session.
+     */
     private function assertCanAddShift(PDO $pdo,int $employeeId,array $shift,string $date):bool
     {
         if(WorkSessionDAO::schemaAvailable($pdo)){
             $sessionLock=$pdo->getAttribute(PDO::ATTR_DRIVER_NAME)==='mysql'?' FOR UPDATE':'';
-            $query=$pdo->prepare("SELECT MaPhien,GioRa,TrangThai FROM PhienChamCong WHERE MaNV=:employee_id AND (TrangThai='OPEN' OR DATE(COALESCE(DuKienVao,GioVao))=:work_date OR DATE(GioVao)=:work_date_again) ORDER BY CASE WHEN TrangThai='OPEN' THEN 0 ELSE 1 END,GioVao DESC,MaPhien DESC LIMIT 1".$sessionLock);
-            $query->execute(['employee_id'=>$employeeId,'work_date'=>$date,'work_date_again'=>$date]);$session=$query->fetch(PDO::FETCH_ASSOC);
-            if($session!==false){
-                if(strtoupper((string)($shift['LoaiCa']??'THUONG'))==='TANG_CA'&&$session['GioRa']===null&&$session['TrangThai']==='OPEN'){
-                    if((new WorkSessionDAO($pdo))->canExtendOpenSessionForShift($employeeId,$shift,$date))return true;
+            $query=$pdo->prepare("SELECT MaPhien,DuKienVao,DuKienRa,GioVao,GioRa,TrangThai FROM PhienChamCong WHERE MaNV=:employee_id AND (TrangThai='OPEN' OR DATE(COALESCE(DuKienVao,GioVao))=:work_date OR DATE(GioVao)=:work_date_again) ORDER BY CASE WHEN TrangThai='OPEN' THEN 0 ELSE 1 END,GioVao DESC,MaPhien DESC".$sessionLock);
+            $query->execute(['employee_id'=>$employeeId,'work_date'=>$date,'work_date_again'=>$date]);
+            $sessions=$query->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            if($sessions!==[]){
+                $workSessionDao = new WorkSessionDAO($pdo);
+                foreach($sessions as $session){
+                    if(strtoupper((string)($shift['LoaiCa']??'THUONG'))==='TANG_CA'
+                        && $session['GioRa']===null
+                        && $session['TrangThai']==='OPEN'
+                        && $workSessionDao->canExtendOpenSessionForShift($employeeId,$shift,$date)){
+                        return true;
+                    }
                 }
-                throw new InvalidArgumentException('Không thể thêm phân ca: phiên chấm công của ngày này đã bắt đầu hoặc hoàn tất.');
+                [$candStart,] = $this->shiftInterval($date,(string)$shift['GioBatDau'],(string)$shift['GioKetThuc']);
+                $tz = new DateTimeZone('Asia/Ho_Chi_Minh');
+                $mergeGap = $workSessionDao->mergeGapMinutes();
+                foreach($sessions as $session){
+                    $plannedEndStr = (string)($session['DuKienRa'] ?? $session['GioRa'] ?? $session['GioVao'] ?? '');
+                    $actualEndStr = (string)($session['GioRa'] ?? '');
+                    if($plannedEndStr===''){
+                        throw new InvalidArgumentException('Không thể thêm phân ca: phiên chấm công của ngày này đã bắt đầu hoặc hoàn tất.');
+                    }
+                    $plannedEnd = new DateTimeImmutable($plannedEndStr,$tz);
+                    $actualEnd = $actualEndStr!=='' ? new DateTimeImmutable($actualEndStr,$tz) : $plannedEnd;
+                    if($candStart <= $plannedEnd->modify('+' . $mergeGap . ' minutes') || $candStart < $actualEnd){
+                        throw new InvalidArgumentException('Không thể thêm phân ca: ca mới phải bắt đầu sau khi phiên chấm công trước kết thúc trên ' . $mergeGap . ' phút để tách thành ca riêng.');
+                    }
+                }
+                return false;
             }
+            return false;
         }
         $dayEnd=(new DateTimeImmutable($date))->modify('+1 day')->format('Y-m-d').' 00:00:00';
         $lock=$pdo->getAttribute(PDO::ATTR_DRIVER_NAME)==='mysql'?' FOR UPDATE':'';

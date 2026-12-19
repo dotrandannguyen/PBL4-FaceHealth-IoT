@@ -132,4 +132,26 @@ $calendar=MonthlyAttendanceSummary::forEmployee(MonthlyAttendanceSummary::loadEx
 $totals=MonthlyAttendanceSummary::build($dec['rows'],'2026-12-01','2026-12-05',new DateTimeImmutable('2026-12-05 10:00:00',$tz),$calendar);
 ensure($totals['absent']===2 && $totals['leave_days']===1 && $totals['worked_seconds']===14400,'monthly totals agree with period report');
 
-echo "PASS: session check-in/out, automatic two/four-event shift handling, repeated-frame guard, merged regular/overtime report, post-midnight session, stale missing-out recovery, dashboard summary (SQLite isolated fixture)\n";
+// Adding a separated later shift on a day whose earlier session is already CLOSED creates an independent 2nd session.
+$pdo->exec("DELETE FROM PhienChamCongPhanCa; DELETE FROM PhienChamCongDot; DELETE FROM PhienChamCong; DELETE FROM PhanCaNhanVien; DELETE FROM CaLamViec;");
+$pdo->exec("INSERT INTO CaLamViec VALUES(50,'Hành chính','08:00:00','17:00:00','THUONG',1),(51,'Quá gần','17:15:00','19:00:00','TANG_CA',1),(52,'Ca tối riêng','19:50:00','23:50:00','TANG_CA',1)");
+$pdo->exec("INSERT INTO PhanCaNhanVien VALUES(501,22,50,'2026-12-19')");
+$pdo->exec("INSERT INTO PhienChamCong(MaPhien,MaNV,MaTB,DuKienVao,DuKienRa,GioVao,GioRa,AnhVao,AnhRa,TrangThai) VALUES(500,22,1,'2026-12-19 08:00:00','2026-12-19 17:00:00','2026-12-19 14:59:46','2026-12-19 17:47:41','in-day','out-day','CLOSED')");
+$pdo->exec("INSERT INTO PhienChamCongPhanCa VALUES(500,501)");
+$shiftDaoSep = new ShiftDAO($pdo);
+$tooCloseRejected = false;
+try { $shiftDaoSep->saveAssignment(22, 51, '2026-12-19'); } catch (InvalidArgumentException $e) { $tooCloseRejected = true; }
+ensure($tooCloseRejected, 'shift within merge gap of a closed session must still be rejected');
+$shiftDaoSep->saveAssignment(22, 52, '2026-12-19');
+$now = '2026-12-19 19:50:00';
+$sepAuto = new WorkSessionAttendanceService($pdo, $tz, 15, 720, 0, static function () use (&$now, $tz) { return new DateTimeImmutable($now, $tz); });
+$sepIn = $sepAuto->process(22, 1, 'in-evening', 'AUTO');
+ensure($sepIn['action'] === 'checkin' && (int)$sepIn['MaPhien'] !== 500, 'later separated shift must open a second independent session');
+$now = '2026-12-19 23:50:00';
+$sepOut = $sepAuto->process(22, 1, 'out-evening', 'AUTO');
+ensure($sepOut['action'] === 'checkout' && (int)$sepOut['MaPhien'] === (int)$sepIn['MaPhien'], 'second session must close independently with its own checkout');
+ensure((int)$pdo->query('SELECT COUNT(*) FROM PhienChamCong')->fetchColumn() === 2, 'both closed shifts must exist as two independent sessions');
+$secondRow = $pdo->query('SELECT AnhVao, AnhRa, TrangThai FROM PhienChamCong WHERE MaPhien=' . (int)$sepIn['MaPhien'])->fetch();
+ensure($secondRow['AnhVao'] === 'in-evening' && $secondRow['AnhRa'] === 'out-evening' && $secondRow['TrangThai'] === 'CLOSED', 'second session must keep its own check-in/out evidence images');
+
+echo "PASS: session check-in/out, automatic two/four-event shift handling, repeated-frame guard, merged regular/overtime report, post-midnight session, stale missing-out recovery, dashboard summary, separated later shift assignment (SQLite isolated fixture)\n";

@@ -25,7 +25,10 @@ The launcher starts the local web, camera, and AI services. Do not run a second 
 
 ## Database
 
-`database/pbl4_finetuned_schema.sql` is schema-only and has no employee/account rows. Apply migrations in `migration/` only after taking a verified backup of the intended local database. Never import this schema over an existing database without a backup.
+`database/pbl4_finetuned_schema.sql` là schema mới 22 bảng của nhánh demo AI2 (kèm hai mã danh mục trạng thái AI2, không chứa tài khoản, dữ liệu nhân viên hoặc ảnh).
+- **Cài mới:** tạo database MariaDB trống, chọn database đó rồi import [schema 22 bảng](database/pbl4_finetuned_schema.sql).
+- **Nâng cấp:** sao lưu database đang dùng trước. Nếu thiếu bảng nghỉ/yêu cầu, import [migration nghỉ phép](database/leave_management_migration.sql) trước. Sau đó import [migration AI2](database/ai2_fatigue_migration.sql) trên đúng database của dự án. Không import lại schema cài mới đè lên dữ liệu cũ.
+- Migration AI2 tạo `DanhMucBieuHien` và `LichSuTrangThai` nếu thiếu, thêm hai mã `1 = Bình thường` và `2 = Mệt mỏi` nếu chưa có; các nhãn và lịch sử đã có được giữ nguyên. Kết quả AI2 được đọc ở trang Sức khỏe. SQL chỉ chuẩn bị lưu trữ; AI2 vẫn cần cấu hình chạy riêng và không tự bật sau khi import.
 
 ## Face model and attendance status
 
@@ -41,7 +44,7 @@ Từ thư mục gốc repo, chạy `python run_pbl4.py`. Khi khởi động mớ
 
 ### Lịch nghỉ, phép năm và yêu cầu nhân viên
 
-- **Cài mới:** dùng schema chính [20 bảng](database/pbl4_finetuned_schema.sql). Không có tài khoản, ảnh hay dữ liệu nhân viên thật.
+- **Cài mới:** dùng schema chính [22 bảng](database/pbl4_finetuned_schema.sql). Không có tài khoản, ảnh hay dữ liệu nhân viên thật.
 - **Nâng cấp bản đang dùng:** sao lưu cấu trúc, rồi chạy [migration thêm 3 bảng](database/leave_management_migration.sql) trên đúng MariaDB của dự án. Không import lại schema cài mới lên CSDL hiện có.
 - **Quản trị → Nghỉ & yêu cầu:** đặt lịch nghỉ chung, tính phép từ mức cơ bản, thâm niên và số tháng đủ điều kiện đã xác nhận; xem và duyệt các yêu cầu.
 - **Nhân viên → Yêu cầu của tôi:** xin nghỉ hoặc chọn phiên ca đã kết thúc để đề nghị bổ sung lượt thiếu. Giờ chấm đã có không bị ghi đè; lịch sử duyệt được lưu.

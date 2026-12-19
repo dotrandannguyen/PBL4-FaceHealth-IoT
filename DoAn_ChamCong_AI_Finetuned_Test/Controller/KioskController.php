@@ -242,6 +242,7 @@ final class KioskController
             'bpm' => isset($data['bpm']) && is_int($data['bpm']) ? $data['bpm'] : null,
             'spo2' => isset($data['spo2']) && is_numeric($data['spo2']) ? (float)$data['spo2'] : null,
             'health_status' => is_string($data['health_status'] ?? null) ? $data['health_status'] : '',
+            'vitals_warning' => is_bool($data['vitals_warning'] ?? null) ? $data['vitals_warning'] : null,
             'fatigue_status' => is_string($data['fatigue_status'] ?? null) ? $data['fatigue_status'] : '',
             'fatigue_label' => is_string($data['fatigue_label'] ?? null) ? $data['fatigue_label'] : '',
             'attendance_action' => is_string($data['attendance_action'] ?? null) ? $data['attendance_action'] : '',

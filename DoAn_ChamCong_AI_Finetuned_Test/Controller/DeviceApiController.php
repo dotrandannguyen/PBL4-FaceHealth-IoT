@@ -448,6 +448,7 @@ final class DeviceApiController
             'bpm' => $heartRate,
             'spo2' => $spo2,
             'health_status' => $healthStatus,
+            'vitals_warning' => $vitalsAbnormal,
             'fatigue_status' => $fatigueStatus,
             'fatigue_label' => $fatigueLabel,
             'attendance_action' => $attendanceAction,

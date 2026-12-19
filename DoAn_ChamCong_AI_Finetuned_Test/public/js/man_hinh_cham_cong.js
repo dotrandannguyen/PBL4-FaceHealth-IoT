@@ -366,16 +366,17 @@
                         const fatigueText = (typeof payload.fatigue_label === 'string' && payload.fatigue_label.trim())
                             ? `Trạng thái: ${payload.fatigue_label.trim()}.`
                             : '';
-                        const isWarning = payload.health_status === 'WARNING';
-                        const isFatigued = payload.fatigue_status === 'Fatigue';
+                        const isVitalsWarning = typeof payload.vitals_warning === 'boolean'
+                            ? payload.vitals_warning
+                            : payload.health_status === 'WARNING' && payload.fatigue_status !== 'Fatigue';
                         const attAction = String(payload.attendance_action || '');
                         const attMsg = typeof payload.attendance_message === 'string' ? payload.attendance_message.trim() : '';
                         const shiftPart = payload.shift_name ? ` (${payload.shift_name})` : '';
                         let tone = 'success';
                         let title = 'Hoàn tất đo sức khỏe';
-                        if (isWarning) {
+                        if (isVitalsWarning) {
                             tone = 'error';
-                            title = isFatigued ? 'Cảnh báo mệt mỏi · Vui lòng nghỉ ngơi' : 'Cảnh báo sức khỏe chưa ổn định';
+                            title = 'Cảnh báo sức khỏe chưa ổn định';
                         } else if (attAction === 'CHECK_IN') {
                             title = `Chấm công vào thành công${shiftPart}`;
                         } else if (attAction === 'CHECK_OUT') {

@@ -31,7 +31,7 @@ $pdo->exec(<<<'SQL'
         TenDangNhap TEXT NOT NULL UNIQUE,
         MatKhau TEXT NOT NULL
     );
-    CREATE TABLE FaceEmbedding (
+    CREATE TABLE FaceEmbedding_Finetuned (
         MaEmbedding INTEGER PRIMARY KEY,
         MaNV INTEGER NOT NULL,
         SoChieu INTEGER NOT NULL,
@@ -66,7 +66,7 @@ $pdo->exec(<<<'SQL'
         (11, 1, 'admin', 'unused'),
         (12, 2, 'active.user', 'HASH_ACTIVE'),
         (13, 3, 'deleted.user', 'HASH_DELETED');
-    INSERT INTO FaceEmbedding VALUES
+    INSERT INTO FaceEmbedding_Finetuned VALUES
         (21, 2, 512, zeroblob(2048)),
         (22, 3, 512, zeroblob(2048));
     INSERT INTO ChamCong VALUES (31, 2, '2026-11-11 08:00:00', '2026-11-11 17:00:00');
@@ -124,7 +124,7 @@ $assert($accounts->authenticate('active.user', 'secret-active') === null, 'soft-
 $assert(!$attendance->employeeExists(2), 'soft-deleted employee attendance is rejected after deletion');
 $assert(array_column($faceEmbeddings->findAllForInternalGallery(), 'ma_nv') === [], 'deleted employee is removed from refreshed gallery source');
 $assert((int)$pdo->query('SELECT COUNT(*) FROM TaiKhoan WHERE MaNV = 2')->fetchColumn() === 1, 'linked login account is preserved');
-$assert((int)$pdo->query('SELECT COUNT(*) FROM FaceEmbedding WHERE MaNV = 2')->fetchColumn() === 1, 'stored face embedding is preserved');
+$assert((int)$pdo->query('SELECT COUNT(*) FROM FaceEmbedding_Finetuned WHERE MaNV = 2')->fetchColumn() === 1, 'stored face embedding is preserved');
 $assert((int)$pdo->query('SELECT COUNT(*) FROM ChamCong WHERE MaNV = 2')->fetchColumn() === 1, 'attendance history is preserved');
 $assert((int)$pdo->query('SELECT COUNT(*) FROM PhanCaNhanVien WHERE MaNV = 2')->fetchColumn() === 1, 'existing shift history is preserved');
 $assert($employees->softDelete(2) === false, 'repeated soft-delete is idempotently reported');
@@ -149,7 +149,7 @@ $assert($employeeIds($employees->findAll()) === [2], 'restored employee reappear
 $assert($employeeIds($employees->findInactive()) === [3], 'restored employee leaves inactive list');
 $assert((int)$pdo->query('SELECT COUNT(*) FROM TaiKhoan WHERE MaNV = 2')->fetchColumn() === 1, 'restore preserves account');
 $assert((int)$pdo->query('SELECT COUNT(*) FROM ChamCong WHERE MaNV = 2')->fetchColumn() === 1, 'restore preserves attendance history');
-$assert((int)$pdo->query('SELECT COUNT(*) FROM FaceEmbedding WHERE MaNV = 2')->fetchColumn() === 1, 'restore preserves face embedding');
+$assert((int)$pdo->query('SELECT COUNT(*) FROM FaceEmbedding_Finetuned WHERE MaNV = 2')->fetchColumn() === 1, 'restore preserves face embedding');
 
 $_SESSION = [];
 $token = CsrfToken::token();

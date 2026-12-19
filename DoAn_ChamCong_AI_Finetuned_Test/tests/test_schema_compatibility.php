@@ -27,7 +27,7 @@ $pdo->exec(<<<'SQL'
         TenDangNhap TEXT NOT NULL UNIQUE,
         MatKhau TEXT NOT NULL
     );
-    CREATE TABLE FaceEmbedding (
+    CREATE TABLE FaceEmbedding_Finetuned (
         MaEmbedding INTEGER PRIMARY KEY,
         MaNV INTEGER NOT NULL,
         SoChieu INTEGER NOT NULL,

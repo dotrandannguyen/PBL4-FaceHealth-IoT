@@ -70,4 +70,4 @@ assertFaceIntegrity($matches->invoke($model, array_map(static fn(int $i): array 
     'AnhKhuonMat' => $png,
 ], array_keys($valid)), $valid), 'Exact persisted batch should be recognized as an idempotent retry.');
 
-echo "FaceEmbedding integrity PASS\n";
+echo "FaceEmbedding_Finetuned integrity PASS\n";

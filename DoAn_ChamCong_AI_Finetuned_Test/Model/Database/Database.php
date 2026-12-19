@@ -76,9 +76,11 @@ final class Database
     /** Select the active model namespace; never mix legacy and fine-tuned vectors. */
     public static function faceEmbeddingTable(): string
     {
-        return strtolower(trim(getenv('FACE_EMBEDDING_NAMESPACE') ?: 'original')) === 'finetuned'
-            ? 'FaceEmbedding_Finetuned'
-            : 'FaceEmbedding';
+        $profile = strtolower(trim((string)(getenv('FACE_MODEL') ?: 'finetuned')));
+        if ($profile !== 'finetuned') {
+            throw new RuntimeException('The 20-table database requires FACE_MODEL=finetuned.');
+        }
+        return 'FaceEmbedding_Finetuned';
     }
 
     /** Return whether the connected schema has the optional employee soft-delete column. */

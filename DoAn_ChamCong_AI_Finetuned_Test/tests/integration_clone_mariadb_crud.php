@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../Service/Environment.php';
 ProjectEnvironment::loadFile(__DIR__ . '/../.env');
-putenv('FACE_EMBEDDING_NAMESPACE=finetuned');
+putenv('FACE_MODEL=finetuned');
 require_once __DIR__ . '/../Model/Database.php';
 require_once __DIR__ . '/../Model/BO/EmployeeBO.php';
 require_once __DIR__ . '/../Model/BO/ShiftBO.php';
@@ -20,7 +20,7 @@ try {
     $pdo->exec(<<<'SQL'
         CREATE TEMPORARY TABLE VaiTro (MaVaiTro INT PRIMARY KEY, TenVaiTro VARCHAR(80));
         CREATE TEMPORARY TABLE NhanVien (MaNV INT PRIMARY KEY AUTO_INCREMENT, HoTen VARCHAR(100), MaVaiTro INT, DaXoa TINYINT NOT NULL DEFAULT 0) AUTO_INCREMENT=9000000;
-        CREATE TEMPORARY TABLE FaceEmbedding (MaEmbedding INT PRIMARY KEY AUTO_INCREMENT, MaNV INT, VectorData BLOB);
+        CREATE TEMPORARY TABLE FaceEmbedding_Finetuned (MaEmbedding INT PRIMARY KEY AUTO_INCREMENT, MaNV INT, VectorData BLOB);
         CREATE TEMPORARY TABLE FaceEmbedding_Finetuned (MaEmbedding INT PRIMARY KEY AUTO_INCREMENT, MaNV INT, VectorData BLOB);
         CREATE TEMPORARY TABLE TaiKhoan (MaTK INT PRIMARY KEY AUTO_INCREMENT, MaNV INT, TenDangNhap VARCHAR(100));
         CREATE TEMPORARY TABLE CaLamViec (

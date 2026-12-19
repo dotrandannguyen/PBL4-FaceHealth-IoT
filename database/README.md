@@ -1,6 +1,7 @@
-# Database artifacts
+# Cơ sở dữ liệu PBL4 có AI2
 
-- `pbl4_finetuned_schema.sql` is the canonical schema for a fresh database. It contains DDL for 20 tables and no row data. The three additional tables store holidays, annual-leave allocations and employee requests. For existing installations, apply [leave_management_migration.sql](../DoAn_ChamCong_AI_Finetuned_Test/database/leave_management_migration.sql) only.
-- A current full plaintext SQL snapshot is retained in a private local backup outside this repository because the destination repository is public. It contains employee/account data and password hashes, so it must not be copied to a public repository. Share it only through an approved private channel and only with authorized recipients.
+- Cài mới: import `pbl4_finetuned_schema.sql` vào một cơ sở dữ liệu MariaDB trống. Schema có 20 bảng, bao gồm danh mục và lịch sử trạng thái AI2. Hai mã trạng thái được khởi tạo sẵn; không có dữ liệu nhân viên, tài khoản hoặc mẫu khuôn mặt.
+- Hai bản schema trong thư mục này và trong ứng dụng có cùng nội dung. Chỉ import một bản.
+- Cơ sở dữ liệu đang dùng: sao lưu trước. Nếu thiếu bảng nghỉ phép hoặc trạng thái AI2, dùng migration tương ứng trong [thư mục database của ứng dụng](../DoAn_ChamCong_AI_Finetuned_Test/database/). Không import schema cài mới đè lên dữ liệu cũ. Bản cập nhật không tự xóa các bảng đã có trên máy.
 
-The snapshot source was `127.0.0.1:3306`, schema `doan_chamcong_ai_finetuned_test` (MariaDB 10.4.32): 17 tables, 161 rows, including 30 Buffalo and 5 Fine-tuned face-vector rows. Face photos, enrollment source photos, attendance photos, and camera snapshots were omitted. The SQL was restored into a newly created temporary schema and verified at 17 tables/161 rows/35 embeddings; only that temporary schema was removed afterward.
+Mã nguồn vận hành dùng `FaceEmbedding_Finetuned`; mẫu từ mô hình gốc không được đưa vào bảng này. Không công khai bản sao lưu hoặc cấu hình kết nối riêng.

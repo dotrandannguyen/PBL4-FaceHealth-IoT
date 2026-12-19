@@ -4,7 +4,6 @@ declare(strict_types=1);
 require_once __DIR__ . '/../Service/OperationalLogger.php';
 
 require_once __DIR__ . '/../Service/AiClient.php';
-require_once __DIR__ . '/../Model/BO/DeviceIntegrationTestBO.php';
 require_once __DIR__ . '/../Model/Storage/CameraTestImageStore.php';
 require_once __DIR__ . '/../Model/BO/HealthBO.php';
 require_once __DIR__ . '/../Model/BO/FaceEmbeddingBO.php';
@@ -43,29 +42,18 @@ final class DeviceApiController
 
         $images = new CameraTestImageStore();
         try {
-            $filename = $images->save($image);
+            $images->save($image);
         } catch (RuntimeException $exception) {
             $this->jsonResponse(['ok' => false, 'message' => $exception->getMessage()], 500);
-        }
-
-        try {
-            // A camera connectivity sample is not attendance evidence and must
-            // never be attributed to a real employee.
-            $testId = (new DeviceIntegrationTestBO())->saveCameraTest(null, $filename, $image);
-        } catch (Throwable $exception) {
-            $images->remove($filename);
-            error_log('Device camera-test database write failed: ' . $exception->getMessage());
-            $this->jsonResponse(['ok' => false, 'message' => 'Cannot save camera test data.', 'db_saved' => false], 503);
         }
 
         $this->jsonResponse([
             'ok' => true,
             'message' => 'Camera test saved',
-            'ma_test' => $testId,
             'loai_du_lieu' => 'CAMERA',
             'ma_nv' => null,
             'bytes' => strlen($image),
-            'db_saved' => true,
+            'db_saved' => false,
         ]);
     }
 
@@ -678,60 +666,6 @@ final class DeviceApiController
             'message'=>'API này không nhận MaNV trực tiếp. Dùng /api/iot/start và session_id.'],410);
     }
 
-    /** Store one synthetic ESP8266/MAX30102 test reading only in the isolated integration-test table. */
-    public function healthTest(): void
-    {
-        $this->requireDeviceToken();
-        if (!$this->isJsonContentType()) {
-            $this->jsonResponse(['ok' => false, 'message' => 'Content-Type must be application/json.'], 415);
-        }
-
-        try {
-            $payload = json_decode((string)file_get_contents('php://input'), true, 16, JSON_THROW_ON_ERROR);
-        } catch (JsonException) {
-            $this->jsonResponse(['ok' => false, 'message' => 'Request body must be valid JSON.'], 400);
-        }
-        if (!is_array($payload)) {
-            $this->jsonResponse(['ok' => false, 'message' => 'Request body must be a JSON object.'], 400);
-        }
-        foreach (['ma_nv', 'nhip_tim', 'spo2'] as $field) {
-            if (!array_key_exists($field, $payload)) {
-                $this->jsonResponse(['ok' => false, 'message' => "Missing required field: {$field}."], 400);
-            }
-        }
-
-        $employeeId = $this->positiveInteger($payload['ma_nv']);
-        if ($employeeId === null) {
-            $this->jsonResponse(['ok' => false, 'message' => 'ma_nv must be a positive integer.'], 422);
-        }
-        $heartRate = $this->positiveInteger($payload['nhip_tim']);
-        if ($heartRate === null || $heartRate < 20 || $heartRate > 250) {
-            $this->jsonResponse(['ok' => false, 'message' => 'nhip_tim must be an integer from 20 to 250.'], 422);
-        }
-        $spo2 = $this->decimalNumber($payload['spo2']);
-        if ($spo2 === null || $spo2 < 0 || $spo2 > 100) {
-            $this->jsonResponse(['ok' => false, 'message' => 'spo2 must be a number from 0 to 100.'], 422);
-        }
-
-        try {
-            $testId = (new DeviceIntegrationTestBO())->saveHealthTest($employeeId, $heartRate, $spo2);
-        } catch (Throwable $exception) {
-            error_log('Device health-test write failed: ' . $exception->getMessage());
-            $this->jsonResponse(['ok' => false, 'message' => 'Cannot save health data.'], 503);
-        }
-
-        $this->jsonResponse([
-            'ok' => true,
-            'message' => 'Health test saved',
-            'ma_test' => $testId,
-            'loai_du_lieu' => 'HEALTH',
-            'ma_nv' => $employeeId,
-            'nhip_tim' => $heartRate,
-            'spo2' => $spo2,
-            'db_saved' => true,
-        ]);
-    }
-
     /** Send the most recently received ESP32-CAM test image. */
     public function latestCameraTestImage(): void
     {
@@ -756,73 +690,6 @@ final class DeviceApiController
         header('X-Content-Type-Options: nosniff');
         echo $image;
         exit;
-    }
-
-    /** Send the newest camera-test JPEG stored in the integration-test database. */
-    public function latestCameraTestImageFromDatabase(): void
-    {
-        $this->requireDeviceToken();
-        try {
-            $record = (new DeviceIntegrationTestBO())->getLatestCamera();
-        } catch (Throwable $exception) {
-            error_log('Device camera-test latest-db read failed: ' . $exception->getMessage());
-            $this->jsonResponse(['ok' => false, 'message' => 'Cannot read camera test data.'], 503);
-        }
-        if ($record === null || !is_string($record['Anh'] ?? null) || !$this->isValidJpeg($record['Anh'])) {
-            $this->jsonResponse(['ok' => false, 'message' => 'No valid camera test image has been saved.'], 404);
-        }
-
-        $image = $record['Anh'];
-        http_response_code(200);
-        header('Content-Type: image/jpeg');
-        header('Content-Length: ' . strlen($image));
-        header('Cache-Control: no-store');
-        header('X-Content-Type-Options: nosniff');
-        echo $image;
-        exit;
-    }
-
-    /** Send one camera-test JPEG selected by its DeviceIntegrationTest primary key. */
-    public function cameraTestImageById(): void
-    {
-        $this->requireDeviceToken();
-        $testId = $this->positiveInteger($_GET['id'] ?? null);
-        if ($testId === null) {
-            $this->jsonResponse(['ok' => false, 'message' => 'Invalid id'], 400);
-        }
-
-        try {
-            $record = (new DeviceIntegrationTestBO())->getCameraById($testId);
-        } catch (Throwable $exception) {
-            error_log('Device camera-test image-by-id read failed: ' . $exception->getMessage());
-            $this->jsonResponse(['ok' => false, 'message' => 'Camera image not found'], 404);
-        }
-        if ($record === null || !is_string($record['Anh'] ?? null)) {
-            $this->jsonResponse(['ok' => false, 'message' => 'Camera image not found'], 404);
-        }
-
-        $image = $record['Anh'];
-        http_response_code(200);
-        header('Content-Type: image/jpeg');
-        header('Content-Length: ' . strlen($image));
-        header('Cache-Control: no-store');
-        header('X-Content-Type-Options: nosniff');
-        echo $image;
-        exit;
-    }
-
-    /** Return integration-test metadata only; image bytes are never placed in JSON. */
-    public function integrationTestIndex(): void
-    {
-        $this->requireDeviceToken();
-        try {
-            $records = (new DeviceIntegrationTestBO())->getLatestRecords();
-        } catch (Throwable $exception) {
-            error_log('Device integration-test listing failed: ' . $exception->getMessage());
-            $this->jsonResponse(['ok' => false, 'message' => 'Cannot read integration test data.'], 503);
-        }
-
-        $this->jsonResponse($records);
     }
 
     /** Require a provisioned per-installation device secret for all private device APIs. */

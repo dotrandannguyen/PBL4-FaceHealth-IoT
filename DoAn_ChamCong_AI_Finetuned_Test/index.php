@@ -43,15 +43,23 @@ if (in_array($requestPath, ['/api/ui-event/tab', '/api/ui-event/button'], true))
 $scriptDirectory = str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/index.php'));
 $applicationBasePath = $scriptDirectory === '/' ? '' : rtrim($scriptDirectory, '/');
 $appDbWritesEnabled = getenv('APP_DB_WRITES_ENABLED') === '1';
+// Retired database-backed diagnostics are unavailable in every mode.
+foreach ([
+    '/api/device/health-test',
+    '/api/device/camera-test/latest-db',
+    '/api/device/camera-test/image',
+    '/api/device/integration-test',
+] as $retiredDevicePath) {
+    if ($requestPath === $applicationBasePath . $retiredDevicePath) {
+        http_response_code(404);
+        exit;
+    }
+}
 $deviceTestApisEnabled = getenv('APP_ENV') === 'test' && getenv('DEVICE_TEST_API_ENABLED') === '1';
 $deviceTestApiPaths = [
     '/api/device/camera-test',
     '/api/device/camera-test/latest',
-    '/api/device/camera-test/latest-db',
-    '/api/device/camera-test/image',
     '/api/device/face-test',
-    '/api/device/health-test',
-    '/api/device/integration-test',
 ];
 $deviceTestApiPaths = array_map(static fn(string $path): string => $applicationBasePath . $path, $deviceTestApiPaths);
 if (!$deviceTestApisEnabled && in_array($requestPath, $deviceTestApiPaths, true)) {
@@ -79,7 +87,6 @@ if ($method === 'POST' && $requestPath === '/api/chamcong') {
 $cloneWriteApiPaths = [
     '/api/device/camera-test',
     '/api/device/face-test',
-    '/api/device/health-test',
     '/api/device/sensor',
     '/api/iot/start',
     '/api/iot/biometrics',
@@ -124,33 +131,6 @@ if ($requestPath === $applicationBasePath . '/api/device/camera-test/latest') {
     (new DeviceApiController())->latestCameraTestImage();
 }
 
-if ($requestPath === $applicationBasePath . '/api/device/camera-test/latest-db') {
-    if ($method !== 'GET') {
-        header('Allow: GET');
-        http_response_code(405);
-        exit('Method Not Allowed');
-    }
-    (new DeviceApiController())->latestCameraTestImageFromDatabase();
-}
-
-if ($requestPath === $applicationBasePath . '/api/device/camera-test/image') {
-    if ($method !== 'GET') {
-        header('Allow: GET');
-        http_response_code(405);
-        exit('Method Not Allowed');
-    }
-    (new DeviceApiController())->cameraTestImageById();
-}
-
-if ($requestPath === $applicationBasePath . '/api/device/integration-test') {
-    if ($method !== 'GET') {
-        header('Allow: GET');
-        http_response_code(405);
-        exit('Method Not Allowed');
-    }
-    (new DeviceApiController())->integrationTestIndex();
-}
-
 if ($requestPath === $applicationBasePath . '/api/device/face-test') {
     if ($method !== 'POST') {
         header('Allow: POST');
@@ -180,15 +160,6 @@ if ($requestPath === $applicationBasePath . '/api/iot/biometrics') {
 if ($requestPath === $applicationBasePath . '/api/iot/abort') {
     if ($method !== 'POST') { header('Allow: POST'); http_response_code(405); exit('Method Not Allowed'); }
     (new DeviceApiController())->iotAbort();
-}
-
-if ($requestPath === $applicationBasePath . '/api/device/health-test') {
-    if ($method !== 'POST') {
-        header('Allow: POST');
-        http_response_code(405);
-        exit('Method Not Allowed');
-    }
-    (new DeviceApiController())->healthTest();
 }
 
 require_once __DIR__ . '/Security/CsrfToken.php';

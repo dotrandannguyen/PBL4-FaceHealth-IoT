@@ -4,8 +4,7 @@ $root = dirname(__DIR__);
 $source = file_get_contents($root . '/Controller/DeviceApiController.php');
 $methods = [
     'iotStart', 'iotBiometrics', 'iotAbort', 'cameraTestUpload', 'faceTest',
-    'receiveHealthReading', 'healthTest', 'latestCameraTestImage',
-    'latestCameraTestImageFromDatabase', 'cameraTestImageById', 'integrationTestIndex',
+    'receiveHealthReading', 'latestCameraTestImage',
 ];
 $failures = 0;
 $methodBody = static function (string $method) use ($source): string {
@@ -31,6 +30,9 @@ $checks = [
     [str_contains($router, "'/api/device/sensor'") && str_contains($legacy, 'RECOGNITION_SESSION_REQUIRED') && str_contains($legacy, '410') && !str_contains($legacy, 'HealthBO'), 'legacy direct-MaNV sensor API is registered but cannot write'],
     [str_contains($router, "getenv('APP_ENV') === 'test'") && str_contains($router, "getenv('DEVICE_TEST_API_ENABLED') === '1'") && str_contains($router, 'DEVICE_TEST_ENDPOINT_DISABLED'), 'test-only device endpoints are closed in normal operation'],
 ];
+foreach (['healthTest', 'latestCameraTestImageFromDatabase', 'cameraTestImageById', 'integrationTestIndex'] as $retired) {
+    $checks[] = [$methodBody($retired) === '' && !str_contains($router, '->' . $retired . '('), $retired . ' is not routed'];
+}
 $auth = substr($source, strpos($source, 'private function requireDeviceToken'));
 $checks = array_merge($checks, [
     [str_contains($auth, 'hash_equals('), 'uses constant-time token comparison'],

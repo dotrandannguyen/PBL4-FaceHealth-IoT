@@ -234,10 +234,8 @@ final class EmployeeDAO
                 return self::DELETE_NOT_FOUND;
             }
 
-            $hasLegacyEmbeddings = $this->hasReferenceRows($pdo, 'FaceEmbedding', 'MaNV', $employeeId, $lockSuffix);
-            $hasFineTunedEmbeddings = $driver === 'mysql'
-                && $this->hasReferenceRows($pdo, 'FaceEmbedding_Finetuned', 'MaNV', $employeeId, $lockSuffix);
-            if ($hasLegacyEmbeddings || $hasFineTunedEmbeddings) {
+            $embeddingTable = Database::faceEmbeddingTable();
+            if ($this->hasReferenceRows($pdo, $embeddingTable, 'MaNV', $employeeId, $lockSuffix)) {
                 $this->finishDeleteTransaction($pdo, $ownsTransaction, $savepoint);
                 return self::DELETE_FACE_REGISTERED;
             }
@@ -252,7 +250,7 @@ final class EmployeeDAO
                 if ($leaveAvailable && strcasecmp($table, 'phepnam') === 0 && strcasecmp($column, 'MaNV') === 0) {
                     continue; // Only the registration marker may remain; remove after all guards.
                 }
-                if (strcasecmp($table, 'TaiKhoan') === 0 || in_array(strtolower($table), ['faceembedding', 'faceembedding_finetuned'], true)) {
+                if (strcasecmp($table, 'TaiKhoan') === 0 || strcasecmp($table, $embeddingTable) === 0) {
                     continue;
                 }
                 if ($this->hasReferenceRows($pdo, $table, $column, $employeeId, $lockSuffix)) {

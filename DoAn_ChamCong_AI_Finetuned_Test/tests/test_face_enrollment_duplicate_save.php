@@ -72,7 +72,7 @@ $pdo = new PDO('sqlite::memory:', null, null, [
 $pdo->exec('PRAGMA foreign_keys = ON');
 $pdo->exec('CREATE TABLE NhanVien (MaNV INTEGER PRIMARY KEY, HoTen TEXT NOT NULL)');
 $pdo->exec(<<<'SQL'
-    CREATE TABLE FaceEmbedding (
+    CREATE TABLE FaceEmbedding_Finetuned (
         MaEmbedding INTEGER PRIMARY KEY AUTOINCREMENT,
         MaNV INTEGER NOT NULL,
         VectorData BLOB NOT NULL,
@@ -96,7 +96,7 @@ $personB = enrollmentDuplicateSamples(M_PI / 2);
 assertEnrollmentDuplicate($model->checkDuplicate(1, $personA)['status'] === 'CLEAR', 'First empty-gallery precheck should be clear.');
 assertEnrollmentDuplicate($model->checkDuplicate(22, $personA)['status'] === 'CLEAR', 'Concurrent precheck may be clear before another save.');
 $model->replaceByEmployee(1, $personA, enrollmentEmptyRevision($model, 1));
-$assertCount = (int)$pdo->query('SELECT COUNT(*) FROM FaceEmbedding WHERE MaNV = 1')->fetchColumn();
+$assertCount = (int)$pdo->query('SELECT COUNT(*) FROM FaceEmbedding_Finetuned WHERE MaNV = 1')->fetchColumn();
 assertEnrollmentDuplicate($assertCount === 5, 'Successful save must persist exactly five rows.');
 assertEnrollmentDuplicate($model->verifyBatchByEmployee(1, $personA), 'Read-back must verify all five image/vector pairs.');
 assertEnrollmentDuplicate($model->countAllActive() === 5, 'Active gallery count must match the database after save.');
@@ -109,13 +109,13 @@ try {
         'The final-save decision should report a suspected duplicate.'
     );
 }
-$countNv001 = (int)$pdo->query('SELECT COUNT(*) FROM FaceEmbedding WHERE MaNV = 1')->fetchColumn();
-$countNv022 = (int)$pdo->query('SELECT COUNT(*) FROM FaceEmbedding WHERE MaNV = 22')->fetchColumn();
+$countNv001 = (int)$pdo->query('SELECT COUNT(*) FROM FaceEmbedding_Finetuned WHERE MaNV = 1')->fetchColumn();
+$countNv022 = (int)$pdo->query('SELECT COUNT(*) FROM FaceEmbedding_Finetuned WHERE MaNV = 22')->fetchColumn();
 assertEnrollmentDuplicate($countNv001 === 5 && $countNv022 === 0, 'A duplicate save must add no rows.');
 
 // A failed re-enrollment must leave that employee's old five samples intact.
 $model->replaceByEmployee(22, $personB, enrollmentEmptyRevision($model, 22));
-$before = $pdo->query('SELECT MaEmbedding, VectorData FROM FaceEmbedding WHERE MaNV = 22 ORDER BY MaEmbedding')->fetchAll();
+$before = $pdo->query('SELECT MaEmbedding, VectorData FROM FaceEmbedding_Finetuned WHERE MaNV = 22 ORDER BY MaEmbedding')->fetchAll();
 $currentRevision = $model->enrollmentRevision(22)['revision'];
 try {
     $model->replaceByEmployee(22, $personA, $currentRevision);
@@ -126,7 +126,7 @@ try {
         'Re-enrollment must report the external duplicate.'
     );
 }
-$after = $pdo->query('SELECT MaEmbedding, VectorData FROM FaceEmbedding WHERE MaNV = 22 ORDER BY MaEmbedding')->fetchAll();
+$after = $pdo->query('SELECT MaEmbedding, VectorData FROM FaceEmbedding_Finetuned WHERE MaNV = 22 ORDER BY MaEmbedding')->fetchAll();
 assertEnrollmentDuplicate(count($before) === 5 && count($after) === 5, 'A rejected replace must preserve five old samples.');
 foreach ($before as $index => $row) {
     assertEnrollmentDuplicate(
@@ -138,7 +138,7 @@ foreach ($before as $index => $row) {
 
 // A database error after DELETE but during INSERT must roll back the entire batch.
 $pdo->exec(<<<'SQL'
-    CREATE TRIGGER fail_nv022_insert BEFORE INSERT ON FaceEmbedding
+    CREATE TRIGGER fail_nv022_insert BEFORE INSERT ON FaceEmbedding_Finetuned
     WHEN NEW.MaNV = 22
     BEGIN
         SELECT RAISE(ABORT, 'forced test insert failure');
@@ -151,11 +151,11 @@ try {
     // Expected: the transaction must restore the prior five rows.
 }
 $pdo->exec('DROP TRIGGER fail_nv022_insert');
-$afterInsertFailure = $pdo->query('SELECT MaEmbedding, VectorData, AnhKhuonMat FROM FaceEmbedding WHERE MaNV = 22 ORDER BY MaEmbedding')->fetchAll();
+$afterInsertFailure = $pdo->query('SELECT MaEmbedding, VectorData, AnhKhuonMat FROM FaceEmbedding_Finetuned WHERE MaNV = 22 ORDER BY MaEmbedding')->fetchAll();
 assertEnrollmentDuplicate(count($afterInsertFailure) === 5, 'Failed mid-batch insert must roll back to the old five rows.');
 assertEnrollmentDuplicate($model->verifyBatchByEmployee(22, $personB), 'Rolled-back batch must leave the original five samples intact.');
 
-$pdo->exec('DROP TABLE FaceEmbedding');
+$pdo->exec('DROP TABLE FaceEmbedding_Finetuned');
 $unavailable = $model->checkDuplicate(22, $personA);
 assertEnrollmentDuplicate(
     $unavailable['status'] === 'CHECK_UNAVAILABLE',
@@ -171,7 +171,7 @@ $demoPdo = new PDO('sqlite::memory:', null, null, [
 $demoPdo->exec('PRAGMA foreign_keys = ON');
 $demoPdo->exec('CREATE TABLE NhanVien (MaNV INTEGER PRIMARY KEY, HoTen TEXT NOT NULL)');
 $demoPdo->exec(<<<'SQL'
-    CREATE TABLE FaceEmbedding (
+    CREATE TABLE FaceEmbedding_Finetuned (
         MaEmbedding INTEGER PRIMARY KEY AUTOINCREMENT,
         MaNV INTEGER NOT NULL,
         VectorData BLOB NOT NULL,
@@ -211,7 +211,7 @@ try {
 }
 assertEnrollmentDuplicate($unconfirmedBlocked, 'Local demo bypass must require an explicit save confirmation.');
 assertEnrollmentDuplicate(
-    (int)$demoPdo->query('SELECT COUNT(*) FROM FaceEmbedding WHERE MaNV = 23')->fetchColumn() === 0,
+    (int)$demoPdo->query('SELECT COUNT(*) FROM FaceEmbedding_Finetuned WHERE MaNV = 23')->fetchColumn() === 0,
     'An unconfirmed demo save must not write any samples.'
 );
 $review = $demoContext['duplicate_check'] ?? [];
@@ -272,7 +272,7 @@ try {
     $productionBlocked = FaceDuplicateChecker::isAdminReviewRequired($exception->checkResult());
 }
 assertEnrollmentDuplicate($productionBlocked, 'Production must block an uncalibrated match without Admin review.');
-$countNv024 = (int)$demoPdo->query('SELECT COUNT(*) FROM FaceEmbedding WHERE MaNV = 24')->fetchColumn();
+$countNv024 = (int)$demoPdo->query('SELECT COUNT(*) FROM FaceEmbedding_Finetuned WHERE MaNV = 24')->fetchColumn();
 assertEnrollmentDuplicate($countNv024 === 0, 'Blocked production save must leave the target unchanged.');
 
 putenv('APP_ENV=development');
@@ -309,7 +309,7 @@ try {
     $warning = $exception->checkResult();
 }
 assertEnrollmentDuplicate(($warning['code'] ?? '') === 'LOCAL_DUPLICATE_WARNING', 'Above the trial threshold warns instead of hard blocking in local mode.');
-assertEnrollmentDuplicate((int)$demoPdo->query('SELECT COUNT(*) FROM FaceEmbedding WHERE MaNV = 24')->fetchColumn() === 0, 'Warning without approval writes nothing.');
+assertEnrollmentDuplicate((int)$demoPdo->query('SELECT COUNT(*) FROM FaceEmbedding_Finetuned WHERE MaNV = 24')->fetchColumn() === 0, 'Warning without approval writes nothing.');
 $wrongApproval = $warning;
 $wrongApproval['similarity'] -= 0.1;
 try {
@@ -331,7 +331,7 @@ $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 $galleryFailureBlocked = false;
 $galleryRevision = enrollmentEmptyRevision($demoModel, 24);
 $galleryContext = [];
-$demoPdo->exec('DROP TABLE FaceEmbedding');
+$demoPdo->exec('DROP TABLE FaceEmbedding_Finetuned');
 try {
     $demoModel->replaceByEmployee(
         24, enrollmentDuplicateSamples(M_PI / 5), $galleryRevision, $galleryContext, true

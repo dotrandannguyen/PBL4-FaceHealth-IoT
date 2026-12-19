@@ -120,7 +120,7 @@ $pdo->exec(<<<'SQL'
         CHECK (LoaiTaiKhoan <> 'ADMIN' OR MaNV IS NULL),
         FOREIGN KEY (MaNV) REFERENCES NhanVien(MaNV)
     );
-    CREATE TABLE FaceEmbedding (
+    CREATE TABLE FaceEmbedding_Finetuned (
         MaEmbedding INTEGER PRIMARY KEY,
         MaNV INTEGER NOT NULL,
         SoChieu INTEGER NOT NULL,
@@ -133,7 +133,7 @@ $pdo->exec(<<<'SQL'
     INSERT INTO TaiKhoan (MaNV, LoaiTaiKhoan, TenDangNhap, MatKhau) VALUES
         (NULL, 'ADMIN', 'admin', 'preserved-admin-hash'),
         (2, 'LEGACY', 'old.employee', 'legacy-hash');
-    INSERT INTO FaceEmbedding (MaEmbedding, MaNV, SoChieu, VectorData) VALUES
+    INSERT INTO FaceEmbedding_Finetuned (MaEmbedding, MaNV, SoChieu, VectorData) VALUES
         (1, 1, 512, zeroblob(2048)),
         (2, 2, 512, zeroblob(2048));
     SQL);
@@ -192,7 +192,7 @@ $pdo->prepare('UPDATE NhanVien SET DaXoa = 1 WHERE MaNV = :id')->execute(['id' =
 $assert($employeeLogin->authenticate('employee.fixture.renamed', 'fixture-password-456') === null, 'soft-deleted employee cannot log in');
 $pdo->prepare('UPDATE NhanVien SET DaXoa = 0 WHERE MaNV = :id')->execute(['id' => $employeeLoginId]);
 
-$pdo->exec('DELETE FROM FaceEmbedding WHERE MaNV = 2');
+$pdo->exec('DELETE FROM FaceEmbedding_Finetuned WHERE MaNV = 2');
 $pdo->exec("DELETE FROM TaiKhoan WHERE MaNV IS NOT NULL");
 $pdo->exec('DELETE FROM NhanVien WHERE MaNV <> 1');
 $assert((int)$pdo->query('SELECT COUNT(*) FROM NhanVien WHERE MaVaiTro = 2')->fetchColumn() === 0, 'test reset can remove all employee profiles after dependent rows');

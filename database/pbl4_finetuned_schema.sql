@@ -41,30 +41,6 @@ CREATE TABLE `chamcong` (
   CONSTRAINT `FK__ChamCong__MaTB__5441852A` FOREIGN KEY (`MaTB`) REFERENCES `thietbi` (`MaTB`)
 ) ENGINE=InnoDB AUTO_INCREMENT=85 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
-CREATE TABLE `deviceintegrationtest` (
-  `MaTest` int(11) NOT NULL AUTO_INCREMENT,
-  `LoaiDuLieu` varchar(20) NOT NULL,
-  `MaNV` int(11) DEFAULT NULL,
-  `TenFile` varchar(255) DEFAULT NULL,
-  `Anh` longblob DEFAULT NULL,
-  `NhipTim` int(11) DEFAULT NULL,
-  `SpO2` double DEFAULT NULL,
-  `ThoiGian` datetime(3) NOT NULL DEFAULT current_timestamp(3),
-  PRIMARY KEY (`MaTest`)
-) ENGINE=InnoDB AUTO_INCREMENT=17 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-
-CREATE TABLE `faceembedding` (
-  `MaEmbedding` int(11) NOT NULL AUTO_INCREMENT,
-  `MaNV` int(11) NOT NULL,
-  `VectorData` longblob NOT NULL,
-  `AnhKhuonMat` longblob DEFAULT NULL,
-  `SoChieu` int(11) NOT NULL DEFAULT 512,
-  `ThoiGianTao` datetime(3) DEFAULT current_timestamp(3),
-  PRIMARY KEY (`MaEmbedding`),
-  KEY `FK_FaceEmbedding_NhanVien` (`MaNV`),
-  CONSTRAINT `FK_FaceEmbedding_NhanVien` FOREIGN KEY (`MaNV`) REFERENCES `nhanvien` (`MaNV`)
-) ENGINE=InnoDB AUTO_INCREMENT=1052 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-
 CREATE TABLE `faceembedding_finetuned` (
   `MaEmbedding` int(11) NOT NULL AUTO_INCREMENT,
   `MaNV` int(11) NOT NULL,

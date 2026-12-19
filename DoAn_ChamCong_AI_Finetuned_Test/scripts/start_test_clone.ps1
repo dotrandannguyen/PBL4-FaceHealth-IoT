@@ -1,6 +1,6 @@
 ﻿[CmdletBinding()]
 param(
-    [ValidateSet('finetuned','original')][string]$ModelProfile='finetuned',
+    [ValidateSet('finetuned')][string]$ModelProfile='finetuned',
     [ValidateSet('webcam','esp32')][string]$CameraSource='webcam',
     [string]$Esp32StreamUrl='http://esp32cam.local:81/stream',
     [switch]$EnableIoTDeviceApi,
@@ -94,7 +94,7 @@ if($env:APP_DB_WRITES_ENABLED -ne '1'){throw 'Persistent local configuration mus
 if($EnableIoTDeviceApi -and ([string]::IsNullOrWhiteSpace($env:DEVICE_API_TOKEN) -or $env:DEVICE_API_TOKEN.Length -lt 64)){throw 'A device API token of at least 64 characters is required when IoT is explicitly enabled.'}
 $profiles=Get-Content -LiteralPath $Manifest -Raw|ConvertFrom-Json;$profile=$profiles.profiles.$ModelProfile;if(!$profile){throw 'Requested model profile is not configured.'};$model=Join-Path $Root $profile.recognition_onnx;if(!(Test-Path $model)){throw 'Model ONNX is missing.'};$sha256=[Security.Cryptography.SHA256]::Create();$modelStream=[IO.File]::OpenRead($model);try{$hash=[BitConverter]::ToString($sha256.ComputeHash($modelStream)).Replace('-','').ToLowerInvariant()}finally{$modelStream.Dispose();$sha256.Dispose()};if($hash -ne ([string]$profile.sha256).ToLowerInvariant()){throw 'ONNX SHA-256 does not match model profile.'};if($ModelProfile -eq 'finetuned' -and $hash -ne '38bcf8038914effe0b6172012d5d76dbf183c5c5025edac0ee7656cdec1e1373'){throw 'Fine-tuned ONNX hash does not match the handed-off file.'}
 $thresholdProperty=$profile.PSObject.Properties['threshold_reference'];if(!$thresholdProperty -or $null -eq $thresholdProperty.Value){throw 'Model profile threshold_reference is missing.'};$threshold=[double]::Parse([string]$thresholdProperty.Value,[Globalization.CultureInfo]::InvariantCulture);if([double]::IsNaN($threshold)-or[double]::IsInfinity($threshold)-or$threshold-lt-1-or$threshold-gt 1){throw 'Model profile threshold_reference is outside [-1, 1].'}
-$env:FACE_MODEL=$ModelProfile;$env:FACE_RECOGNITION_THRESHOLD=$threshold.ToString('R',[Globalization.CultureInfo]::InvariantCulture);$env:FACE_EMBEDDING_NAMESPACE=if($ModelProfile -eq 'finetuned'){'finetuned'}else{'original'};$env:KIOSK_ADMIN_CONFIRM_WRITES_ENABLED='0';$env:CAMERA_SERVICE_PORT='5100';$env:AI1_PORT='5101';$env:AI1_BASE_URL='http://127.0.0.1:5101';$env:AI1_SERVICE_URL='http://127.0.0.1:5101';$env:PHP_FACE_GALLERY_URL='http://127.0.0.1:8081/?action=internal_face_gallery';$env:FLASK_CAMERA_FRAME_URL='http://127.0.0.1:5100/internal/camera/frame';$env:CAMERA_FRAME_URL=$env:FLASK_CAMERA_FRAME_URL;$env:KIOSK_TOUCH_TO_WAKE=if($EnableIoTDeviceApi){'1'}else{'0'}
+$env:FACE_MODEL=$ModelProfile;$env:FACE_RECOGNITION_THRESHOLD=$threshold.ToString('R',[Globalization.CultureInfo]::InvariantCulture);$env:KIOSK_ADMIN_CONFIRM_WRITES_ENABLED='0';$env:CAMERA_SERVICE_PORT='5100';$env:AI1_PORT='5101';$env:AI1_BASE_URL='http://127.0.0.1:5101';$env:AI1_SERVICE_URL='http://127.0.0.1:5101';$env:PHP_FACE_GALLERY_URL='http://127.0.0.1:8081/?action=internal_face_gallery';$env:FLASK_CAMERA_FRAME_URL='http://127.0.0.1:5100/internal/camera/frame';$env:CAMERA_FRAME_URL=$env:FLASK_CAMERA_FRAME_URL;$env:KIOSK_TOUCH_TO_WAKE=if($EnableIoTDeviceApi){'1'}else{'0'}
 New-Item -ItemType Directory -Force -Path $Runtime | Out-Null
 $probeFile=Join-Path $Runtime ('startup_db_probe_'+[Guid]::NewGuid().ToString('N')+'.php')
 $probeSource=@'

@@ -29,7 +29,7 @@ $pdo->exec(<<<'SQL'
         TenDangNhap TEXT NOT NULL UNIQUE,
         FOREIGN KEY (MaNV) REFERENCES NhanVien(MaNV)
     );
-    CREATE TABLE FaceEmbedding (
+    CREATE TABLE FaceEmbedding_Finetuned (
         MaEmbedding INTEGER PRIMARY KEY,
         MaNV INTEGER NOT NULL,
         VectorData BLOB NOT NULL,
@@ -63,7 +63,7 @@ $pdo->exec(<<<'SQL'
         (110, 10, 'future'), (111, 11, 'account_ref'), (112, 12, 'rollback');
     INSERT INTO ChamCong VALUES (201, 3);
     INSERT INTO PhanCaNhanVien VALUES (202, 4);
-    INSERT INTO FaceEmbedding VALUES (203, 5, zeroblob(2048));
+    INSERT INTO FaceEmbedding_Finetuned VALUES (203, 5, zeroblob(2048));
     INSERT INTO LichSuSucKhoe VALUES (204, 6);
     INSERT INTO LichSuTrangThai VALUES (205, 7);
     INSERT INTO LichSuQuet VALUES (206, 8);
@@ -111,8 +111,8 @@ foreach ([
     $assert($count('SELECT COUNT(*) FROM TaiKhoan WHERE MaNV = :id', ['id' => $employeeId]) === 1, $historyTable . ' account remains');
 }
 
-$assert($employees->deleteIfUnreferenced(5) === EmployeeModel::DELETE_FACE_REGISTERED, 'FaceEmbedding blocks deletion with a specific result');
-$assert($count('SELECT COUNT(*) FROM FaceEmbedding WHERE MaNV = 5') === 1, 'face embedding remains untouched');
+$assert($employees->deleteIfUnreferenced(5) === EmployeeModel::DELETE_FACE_REGISTERED, 'FaceEmbedding_Finetuned blocks deletion with a specific result');
+$assert($count('SELECT COUNT(*) FROM FaceEmbedding_Finetuned WHERE MaNV = 5') === 1, 'face embedding remains untouched');
 $assert($employees->deleteIfUnreferenced(10) === EmployeeModel::DELETE_HAS_RELATED_DATA, 'new foreign key column blocks deletion');
 $assert($employees->deleteIfUnreferenced(11) === EmployeeModel::DELETE_HAS_RELATED_DATA, 'account dependent record blocks account deletion');
 $assert($count('SELECT COUNT(*) FROM AccountAudit WHERE AccountRef = 111') === 1, 'account dependent record remains untouched');

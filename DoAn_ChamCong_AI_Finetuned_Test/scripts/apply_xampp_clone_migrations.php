@@ -17,7 +17,8 @@ if ((int)$column->fetchColumn() === 0) {
     $pdo->exec('ALTER TABLE NhanVien ADD COLUMN DaXoa TINYINT(1) NOT NULL DEFAULT 0');
 }
 
-$pdo->exec('CREATE TABLE IF NOT EXISTS FaceEmbedding_Finetuned LIKE FaceEmbedding');
+// Fine-tuned gallery is installed by the 20-table schema and must not be initialized from baseline embeddings.
+$pdo->query('SELECT MaEmbedding FROM FaceEmbedding_Finetuned LIMIT 0');
 $foreignKey = $pdo->prepare("SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'FaceEmbedding_Finetuned' AND CONSTRAINT_NAME = 'FK_FaceEmbedding_Finetuned_NhanVien'");
 $foreignKey->execute();
 if ((int)$foreignKey->fetchColumn() === 0) {

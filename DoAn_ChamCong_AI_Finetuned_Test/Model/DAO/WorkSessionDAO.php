@@ -10,12 +10,12 @@ final class WorkSessionDAO
 
     public static function schemaAvailable(PDO $pdo): bool
     {
-        $tables=['PhienChamCong','PhienChamCongDot','PhienChamCongPhanCa','CauHinhChamCong'];
+        $tables=['PhienChamCong','PhienChamCongDot','PhienChamCongPhanCa'];
         if($pdo->getAttribute(PDO::ATTR_DRIVER_NAME)==='sqlite'){
             $q=$pdo->prepare("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?");
             $n=0;foreach($tables as $t){$q->execute([$t]);$n+=(int)$q->fetchColumn();}return $n===count($tables);
         }
-        $q=$pdo->prepare("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('PhienChamCong','PhienChamCongDot','PhienChamCongPhanCa','CauHinhChamCong')");
+        $q=$pdo->prepare("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('PhienChamCong','PhienChamCongDot','PhienChamCongPhanCa')");
         $q->execute();return (int)$q->fetchColumn()===count($tables);
     }
 

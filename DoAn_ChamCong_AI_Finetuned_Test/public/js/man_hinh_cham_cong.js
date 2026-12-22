@@ -373,9 +373,12 @@
                         const shiftPart = payload.shift_name ? ` (${payload.shift_name})` : '';
                         let tone = 'success';
                         let title = 'Hoàn tất đo sức khỏe';
-                        if (isWarning) {
+                        if (isFatigued) {
                             tone = 'error';
-                            title = isFatigued ? 'Cảnh báo mệt mỏi · Vui lòng nghỉ ngơi' : 'Cảnh báo sức khỏe chưa ổn định';
+                            title = 'Cảnh báo mệt mỏi';
+                        } else if (isWarning) {
+                            tone = 'error';
+                            title = 'Cảnh báo sức khỏe chưa ổn định';
                         } else if (attAction === 'CHECK_IN') {
                             title = `Chấm công vào thành công${shiftPart}`;
                         } else if (attAction === 'CHECK_OUT') {

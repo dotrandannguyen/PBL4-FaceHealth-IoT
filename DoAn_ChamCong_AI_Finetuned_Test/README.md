@@ -25,8 +25,8 @@ The launcher starts the local web, camera, and AI services. Do not run a second 
 
 ## Database
 
-`database/pbl4_finetuned_schema.sql` là schema vận hành 20 bảng của nhánh demo AI2 (kèm hai mã danh mục trạng thái AI2, không chứa tài khoản, dữ liệu nhân viên hoặc ảnh).
-- **Cài mới:** tạo database MariaDB trống, chọn database đó rồi import [schema 20 bảng](database/pbl4_finetuned_schema.sql).
+`database/pbl4_finetuned_schema.sql` là schema vận hành 19 bảng của nhánh demo AI2 (kèm hai mã danh mục trạng thái AI2, không chứa tài khoản, dữ liệu nhân viên hoặc ảnh).
+- **Cài mới:** tạo database MariaDB trống, chọn database đó rồi import [schema 19 bảng](database/pbl4_finetuned_schema.sql).
 - **Nâng cấp:** sao lưu database đang dùng trước. Nếu thiếu bảng nghỉ/yêu cầu, import [migration nghỉ phép](database/leave_management_migration.sql) trước. Sau đó import [migration AI2](database/ai2_fatigue_migration.sql) trên đúng database của dự án. Không import lại schema cài mới đè lên dữ liệu cũ.
 - Migration AI2 tạo `DanhMucBieuHien` và `LichSuTrangThai` nếu thiếu, thêm hai mã `1 = Bình thường` và `2 = Mệt mỏi` nếu chưa có; các nhãn và lịch sử đã có được giữ nguyên. Kết quả AI2 được đọc ở trang Sức khỏe. SQL chỉ chuẩn bị lưu trữ; AI2 vẫn cần cấu hình chạy riêng và không tự bật sau khi import.
 
@@ -44,7 +44,7 @@ Từ thư mục gốc repo, chạy `python run_pbl4.py`. Khi khởi động mớ
 
 ### Lịch nghỉ, phép năm và yêu cầu nhân viên
 
-- **Cài mới:** dùng schema chính [20 bảng](database/pbl4_finetuned_schema.sql). Không có tài khoản, ảnh hay dữ liệu nhân viên thật.
+- **Cài mới:** dùng schema chính [19 bảng](database/pbl4_finetuned_schema.sql). Không có tài khoản, ảnh hay dữ liệu nhân viên thật.
 - **Nâng cấp bản đang dùng:** sao lưu cấu trúc, rồi chạy [migration thêm 3 bảng](database/leave_management_migration.sql) trên đúng MariaDB của dự án. Không import lại schema cài mới lên CSDL hiện có.
 - **Quản trị → Nghỉ & yêu cầu:** đặt lịch nghỉ chung, tính phép từ mức cơ bản, thâm niên và số tháng đủ điều kiện đã xác nhận; xem và duyệt các yêu cầu.
 - **Nhân viên → Yêu cầu của tôi:** xin nghỉ hoặc chọn phiên ca đã kết thúc để đề nghị bổ sung lượt thiếu. Giờ chấm đã có không bị ghi đè; lịch sử duyệt được lưu.
@@ -75,8 +75,8 @@ Màn hình chấm công chỉ ghi giờ ra từ thời điểm ca kết thúc. V
 
 Nếu muốn dùng cùng cách với bản chạy cục bộ, đặt `AI1_LOCAL_DUPLICATE_WARNING_ONLY=1` trong `.env` của máy (chỉ bản Fine-tuned với `APP_ENV=local` và MySQL cục bộ). Dưới 0,52979 chỉ hiện nút Lưu; từ ngưỡng đó trở lên quản trị viên phải xác nhận mới lưu được. Nếu thực sự là cùng một người, không dùng cùng khuôn mặt cho hai mã nhân viên vì có thể ghi công nhầm. Với một bản cài mới, lựa chọn này tắt mặc định.
 
-### Phạm vi bản vận hành 20 bảng
+### Phạm vi bản vận hành 19 bảng
 
-Web dùng riêng `FaceEmbedding_Finetuned`. Mẫu của mô hình gốc không được trộn vào kho Fine-tuned. Cài mới từ schema ở trên; không import đè lên cơ sở dữ liệu hiện hữu. Bản này không chạy lệnh xóa hai bảng cũ trên cơ sở dữ liệu đã cài.
+Web dùng riêng `FaceEmbedding_Finetuned`. Mẫu của mô hình gốc không được trộn vào kho Fine-tuned. Cài mới từ schema ở trên; không import đè lên cơ sở dữ liệu hiện hữu. Bản này không tự xóa bảng cũ trên cơ sở dữ liệu đã cài. Quy tắc gộp ca cố định 30 phút; bảng CauHinhChamCong không còn được đọc hay kiểm tra. Nếu muốn dọn bản CSDL đang dùng, sao lưu trước rồi xóa riêng bảng này (DROP TABLE IF EXISTS CauHinhChamCong) trên đúng CSDL của dự án.
 
-API kết nối, kiểm tra nhận ảnh trên tệp tạm và ba API IoT theo phiên vẫn giữ. Các API chẩn đoán ghi/đọc bảng kiểm thử đã ngừng và trả 404. Các tài liệu/ứng dụng đối chứng lịch sử không nằm trong quy trình cài bản 20 bảng.
+API kết nối, kiểm tra nhận ảnh trên tệp tạm và ba API IoT theo phiên vẫn giữ. Các API chẩn đoán ghi/đọc bảng kiểm thử đã ngừng và trả 404. Các tài liệu/ứng dụng đối chứng lịch sử không nằm trong quy trình cài bản 19 bảng.

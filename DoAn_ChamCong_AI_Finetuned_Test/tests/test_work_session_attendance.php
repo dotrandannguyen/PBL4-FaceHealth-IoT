@@ -16,12 +16,11 @@ $schema=[
  'CREATE TABLE CaLamViec(MaCa INTEGER PRIMARY KEY,TenCa TEXT,GioBatDau TEXT,GioKetThuc TEXT,LoaiCa TEXT,TrangThai INTEGER)',
  'CREATE TABLE PhanCaNhanVien(MaPhanCa INTEGER PRIMARY KEY,MaNV INTEGER,MaCa INTEGER,NgayLamViec TEXT)',
  'CREATE TABLE ChamCong(MaCC INTEGER PRIMARY KEY,MaNV INTEGER,GioVao TEXT,GioRa TEXT,MaTB INTEGER,MaCa INTEGER,AnhVao BLOB,AnhRa BLOB)',
- 'CREATE TABLE CauHinhChamCong(MaCauHinh TEXT PRIMARY KEY,GiaTri TEXT)',
  'CREATE TABLE PhienChamCong(MaPhien INTEGER PRIMARY KEY AUTOINCREMENT,MaNV INTEGER,MaTB INTEGER,DuKienVao TEXT,DuKienRa TEXT,GioVao TEXT,GioRa TEXT,AnhVao BLOB,AnhRa BLOB,TrangThai TEXT,MaCCGoc INTEGER,TaoLuc TEXT DEFAULT CURRENT_TIMESTAMP)',
  'CREATE TABLE PhienChamCongDot(MaDot INTEGER PRIMARY KEY AUTOINCREMENT,MaPhien INTEGER,GioVao TEXT,GioRa TEXT,AnhVao BLOB,AnhRa BLOB)',
  'CREATE TABLE PhienChamCongPhanCa(MaPhien INTEGER,MaPhanCa INTEGER,PRIMARY KEY(MaPhien,MaPhanCa))',
 ];foreach($schema as $sql)$pdo->exec($sql);
-$pdo->exec("INSERT INTO VaiTro VALUES(2,'Nhân viên'); INSERT INTO NhanVien VALUES(22,'Fixture Employee',2,0); INSERT INTO ThietBi VALUES(1,'Fixture'); INSERT INTO CauHinhChamCong VALUES('WORK_SESSION_MERGE_GAP_MINUTES','30');");
+$pdo->exec("INSERT INTO VaiTro VALUES(2,'Nhân viên'); INSERT INTO NhanVien VALUES(22,'Fixture Employee',2,0); INSERT INTO ThietBi VALUES(1,'Fixture');");
 $pdo->exec("INSERT INTO CaLamViec VALUES(1,'Hành chính','08:00:00','17:00:00','THUONG',1),(2,'Tăng ca','17:00:00','19:00:00','TANG_CA',1),(3,'Đêm','22:00:00','06:00:00','THUONG',1),(4,'Tăng ca liền','06:00:00','08:00:00','TANG_CA',1)");
 $pdo->exec("INSERT INTO PhanCaNhanVien VALUES(101,22,1,'2026-12-03'),(103,22,3,'2026-12-03'),(104,22,4,'2026-12-04')");
 ensure(WorkSessionDAO::schemaAvailable($pdo),'fixture ledger schema must be detected');

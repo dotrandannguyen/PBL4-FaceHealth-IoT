@@ -4,12 +4,12 @@ USE doan_chamcong_ai_finetuned_test;
 -- Must return doan_chamcong_ai_finetuned_test.
 SELECT DATABASE() AS selected_database;
 
--- Expected: 4 ledger/config tables, one LoaiCa column, new assignment key = 1,
+-- Expected: 3 ledger tables, one LoaiCa column, new assignment key = 1,
 -- old one-shift key = 0.
 SELECT COUNT(*) AS work_session_tables
 FROM information_schema.TABLES
 WHERE TABLE_SCHEMA = DATABASE()
-  AND TABLE_NAME IN ('CauHinhChamCong','PhienChamCong','PhienChamCongDot','PhienChamCongPhanCa');
+  AND TABLE_NAME IN ('PhienChamCong','PhienChamCongDot','PhienChamCongPhanCa');
 
 SELECT COUNT(*) AS shift_type_column
 FROM information_schema.COLUMNS

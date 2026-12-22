@@ -15,8 +15,8 @@ if ($schema === false) {
 }
 preg_match_all('/^CREATE TABLE\s+(?:IF NOT EXISTS\s+)?`?([a-z0-9_]+)`?/mi', $schema, $matches);
 $required = array_unique(array_map('strtolower', $matches[1]));
-if (count($required) !== 20) {
-    throw new RuntimeException('Expected a 20-table installation schema.');
+if (count($required) !== 19) {
+    throw new RuntimeException('Expected a 19-table installation schema.');
 }
 
 $actual = $pdo->query(

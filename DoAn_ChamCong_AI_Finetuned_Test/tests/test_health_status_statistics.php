@@ -80,4 +80,52 @@ ob_start();
 $controller->index();
 $html=(string)ob_get_clean();
 verify(str_contains($html,'—') && !str_contains($html,'0 (0,0%)'), 'No data is not shown as a percentage');
-echo "PASS: health statistics, 16 assertions (dates, counts, employee session scope, controller and view).\n";
+// Verify administrator aggregation with actual SQLite SQL, plus the existing MVC entry point.
+$pdo->sqliteCreateFunction('CONCAT', static fn(...$parts): string => implode('', $parts));
+$pdo->sqliteCreateFunction('LPAD', static fn($value, $length, $pad): string => str_pad((string)$value, (int)$length, $pad, STR_PAD_LEFT));
+$pdo->exec("INSERT INTO TaiKhoan VALUES (50,5,'admin')");
+$adminFilters = ['from_date'=>$from,'to_date'=>$to,'employee_id'=>null,'keyword'=>''];
+$adminRows = $bo->adminStatusStatistics($adminFilters);
+verify(count($adminRows) === 3, 'Admin includes only active employees with or without results');
+verify($adminRows[0]['MaNV'] === 1 && $adminRows[0]['NormalPercent'] === 66.7 && $adminRows[1]['FatiguePercent'] === 100.0, 'Separate per-employee denominators');
+verify($adminRows[2]['TotalCount'] === 0 && $adminRows[2]['NormalPercent'] === null, 'Admin no data marker');
+verify(count($bo->adminStatusStatistics(array_replace($adminFilters,['employee_id'=>1]))) === 1, 'Admin exact employee filter');
+verify($bo->adminStatusStatistics(array_replace($adminFilters,['keyword'=>'NV002']))[0]['MaNV'] === 2, 'Admin formatted employee code filter');
+verify($bo->adminStatusStatistics(array_replace($adminFilters,['keyword'=>'Bình']))[0]['MaNV'] === 2, 'Admin name filter');
+verify($bo->adminStatusStatistics(array_replace($adminFilters,['keyword'=>"' OR 1=1 --"])) === [], 'Bound keyword prevents SQL injection');
+
+require_once __DIR__ . '/../Controller/MonitoringController.php';
+$adminController = new MonitoringController();
+$fakeHistory = new class($pdo) {
+    public function __construct(private PDO $pdo) {}
+    public function findEmployees(): array {
+        return $this->pdo->query('SELECT MaNV, HoTen FROM NhanVien WHERE DaXoa=0 AND MaVaiTro=1 ORDER BY MaNV')->fetchAll();
+    }
+    public function findHistory(array $filters,int $page,int $size): array { return ['total'=>0,'records'=>[]]; }
+    public function findAdminStatusStatistics(array $filters): array {
+        return (new HealthDAO($this->pdo))->findAdminStatusStatistics($filters);
+    }
+};
+$adminHealth = new ReflectionProperty(MonitoringController::class, 'health');
+$adminHealth->setValue($adminController, new HealthBO($fakeHistory));
+$_SESSION = ['user_id'=>50,'is_admin'=>true];
+$_GET = ['action'=>'monitoring','from_date'=>$from,'to_date'=>$to];
+ob_start();
+http_response_code(200);
+$adminController->index();
+$html=(string)ob_get_clean();
+verify(http_response_code() === 200, 'Admin controller responds successfully');
+verify(str_contains($html,'Thống kê trạng thái theo nhân viên') && str_contains($html,'10 ngày') && str_contains($html,'20 ngày'), 'Admin statistics and presets rendered');
+verify(str_contains($html,'NV001') && str_contains($html,'2 (66,7%)') && str_contains($html,'1 (100,0%)') && str_contains($html,'—'), 'Admin table shows both employees and undefined rate');
+$_GET = ['action'=>'monitoring','from_date'=>$from,'to_date'=>$to,'employee_id'=>1];
+ob_start();
+$adminController->index();
+$html=(string)ob_get_clean();
+verify(str_contains($html,'2 (66,7%)') && !str_contains($html,'1 (100,0%)'), 'Admin selected employee excludes other rates');
+$_GET = ['action'=>'monitoring','from_date'=>$to,'to_date'=>$from];
+ob_start();
+$adminController->index();
+$html=(string)ob_get_clean();
+verify(str_contains($html,'Ngày bắt đầu không được sau ngày kết thúc') && !str_contains($html,'2 (66,7%)'), 'Invalid administrator range does not show a misleading rate');
+
+echo "PASS: health statistics, 28 assertions (employee + admin counts, filters, permissions, controllers and views).\n";

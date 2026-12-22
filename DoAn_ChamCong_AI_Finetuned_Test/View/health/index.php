@@ -42,9 +42,19 @@ $healthPageUrl = static function (int $targetPage) use ($baseQuery): string {
             <div class="workspace-filter-actions monitoring-page-size-row">
                 <label for="monitoring-page-size">Số dòng<select id="monitoring-page-size" name="per_page"><?php foreach ([5, 10, 20, 50] as $size): ?><option value="<?= $size ?>" <?= $size === $pageSize ? 'selected' : '' ?>><?= $size ?></option><?php endforeach; ?></select></label>
 
+                <?php foreach ($healthPresets as $days => [$start, $end]):
+                    $presetQuery = array_replace($baseQuery, ['from_date' => $start, 'to_date' => $end]);
+                    $presetSelected = $filters['from_date'] === $start && $filters['to_date'] === $end;
+                ?>
+                    <a class="button <?= $presetSelected ? 'button--primary' : 'button--secondary' ?> button--small" href="<?= $h('/?' . http_build_query($presetQuery)) ?>" <?= $presetSelected ? 'aria-current="true"' : '' ?>><?= (int)$days ?> ngày</a>
+                <?php endforeach; ?>
             </div>
         </form>
 
+        <?php if ($error === null && $errors === []): ?>
+            <?php require __DIR__ . '/admin_statistics.php'; ?>
+        <?php endif; ?>
+        <h2 class="health-section-title">Lịch sử sức khỏe</h2>
         <?php if ($healthRows === []): ?><?php if ($error === null): ?><div class="empty-state workspace-empty">Không có bản ghi trong khoảng thời gian đã chọn.</div><?php endif; ?><?php else: ?>
             <div class="table-scroll"><table class="employee-table data-table">
                 <caption class="visually-hidden">Lịch sử sức khỏe</caption>

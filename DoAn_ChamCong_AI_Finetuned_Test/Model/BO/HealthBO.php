@@ -25,6 +25,19 @@ final class HealthBO extends DataBO
             throw new InvalidArgumentException('Mã nhân viên không hợp lệ.');
         }
         $row = $this->dao->findStatusStatistics($employeeId, $fromDate, $toDate);
+        return self::summarizeStatusRow($row);
+    }
+
+    public function adminStatusStatistics(array $filters): array
+    {
+        return array_map(static fn(array $row): array => [
+            'MaNV' => (int)$row['MaNV'],
+            'HoTen' => $row['HoTen'],
+        ] + self::summarizeStatusRow($row), $this->dao->findAdminStatusStatistics($filters));
+    }
+
+    private static function summarizeStatusRow(array $row): array
+    {
         $normal = (int)($row['NormalCount'] ?? 0);
         $fatigue = (int)($row['FatigueCount'] ?? 0);
         $total = $normal + $fatigue;

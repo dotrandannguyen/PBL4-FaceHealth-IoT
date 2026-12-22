@@ -22,9 +22,23 @@ final class HealthDAO
     /** Count persisted classifications directly, once per status (never via the nearest-reading join). */
     public function findStatusStatistics(int $employeeId, string $fromDate, string $toDate): array
     {
+        return $this->statusStatisticsRows($employeeId, $fromDate, $toDate, '')[0] ?? [];
+    }
+
+    /** Admin uses the same valid-result denominator, optionally filtered by employee and name. */
+    public function findAdminStatusStatistics(array $filters): array
+    {
+        return $this->statusStatisticsRows(
+            $filters['employee_id'], $filters['from_date'], $filters['to_date'], $filters['keyword']
+        );
+    }
+
+    private function statusStatisticsRows(?int $employeeId, string $fromDate, string $toDate, string $keyword): array
+    {
         $pdo = $this->statisticsConnection ?? Database::getConnection();
         $join = ['TT.MaNV = NV.MaNV', 'TT.MaBieuHien IN (1, 2)', 'TT.ThoiGian IS NOT NULL'];
-        $params = ['employee_id' => $employeeId];
+        $where = [Database::activeEmployeePredicate('NV', $pdo)];
+        $params = [];
         if ($fromDate !== '') {
             $join[] = 'TT.ThoiGian >= :from_date';
             $params['from_date'] = $fromDate . ' 00:00:00';
@@ -33,19 +47,32 @@ final class HealthDAO
             $join[] = 'TT.ThoiGian < :to_exclusive';
             $params['to_exclusive'] = (new DateTimeImmutable($toDate))->modify('+1 day')->format('Y-m-d') . ' 00:00:00';
         }
+        if ($employeeId !== null) {
+            $where[] = 'NV.MaNV = :employee_id';
+            $params['employee_id'] = $employeeId;
+        }
+        if ($keyword !== '') {
+            $where[] = "(CAST(NV.MaNV AS CHAR) LIKE :employee_code
+                OR CONCAT('NV', LPAD(NV.MaNV, 3, '0')) LIKE :formatted_employee_code
+                OR NV.HoTen LIKE :employee_name)";
+            $pattern = '%' . $keyword . '%';
+            $params['employee_code'] = $pattern;
+            $params['formatted_employee_code'] = $pattern;
+            $params['employee_name'] = $pattern;
+        }
 
         $statement = $pdo->prepare(
-            'SELECT
+            'SELECT NV.MaNV, NV.HoTen,
                 COUNT(CASE WHEN TT.MaBieuHien = 1 THEN 1 END) AS NormalCount,
                 COUNT(CASE WHEN TT.MaBieuHien = 2 THEN 1 END) AS FatigueCount,
                 COUNT(DISTINCT DATE(TT.ThoiGian)) AS RecordedDays
             FROM NhanVien NV
             LEFT JOIN LichSuTrangThai TT ON ' . implode(' AND ', $join) .
-            ' WHERE NV.MaNV = :employee_id AND ' . Database::activeEmployeePredicate('NV', $pdo) .
-            ' GROUP BY NV.MaNV'
+            ' WHERE ' . implode(' AND ', $where) .
+            ' GROUP BY NV.MaNV, NV.HoTen ORDER BY NV.MaNV'
         );
         $statement->execute($params);
-        return $statement->fetch(PDO::FETCH_ASSOC) ?: [];
+        return $statement->fetchAll(PDO::FETCH_ASSOC);
     }
 
     /** Check the employee foreign-key target before accepting a device test reading. */

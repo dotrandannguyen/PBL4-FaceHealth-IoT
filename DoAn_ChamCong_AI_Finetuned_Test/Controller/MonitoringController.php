@@ -26,6 +26,10 @@ final class MonitoringController
             'employee_id' => null,
             'keyword' => $this->queryText('keyword'),
         ];
+        if (!array_key_exists('from_date', $_GET) && !array_key_exists('to_date', $_GET)) {
+            [$filters['from_date'], $filters['to_date']] = HealthBO::recentRange(20);
+        }
+        $healthPresets = [10 => HealthBO::recentRange(10), 20 => HealthBO::recentRange(20)];
         $errors = [];
         $this->validateDates($filters, $errors);
         if (mb_strlen($filters['keyword'], 'UTF-8') > 100) {
@@ -48,7 +52,7 @@ final class MonitoringController
             ? $pageSizeInput
             : 20;
         $healthPage = $this->pageNumber('health_page');
-        $employees = $healthRows = [];
+        $employees = $healthRows = $healthStatistics = [];
         $totalHealthRows = 0;
         $error = null;
 
@@ -67,6 +71,9 @@ final class MonitoringController
                 $healthResult = $this->health->findHistory($filters, $healthPage, $pageSize);
             }
             $healthRows = $healthResult['records'];
+            if ($errors === []) {
+                $healthStatistics = $this->health->adminStatusStatistics($filters);
+            }
         } catch (Throwable $exception) {
             error_log('Health page read failed: ' . $exception->getMessage());
             http_response_code(500);

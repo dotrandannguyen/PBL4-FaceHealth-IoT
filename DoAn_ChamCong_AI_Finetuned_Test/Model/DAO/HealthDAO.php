@@ -17,6 +17,37 @@ final class HealthDAO
         ) AS MaBieuHien
         SQL;
 
+    public function __construct(private ?PDO $statisticsConnection = null) {}
+
+    /** Count persisted classifications directly, once per status (never via the nearest-reading join). */
+    public function findStatusStatistics(int $employeeId, string $fromDate, string $toDate): array
+    {
+        $pdo = $this->statisticsConnection ?? Database::getConnection();
+        $join = ['TT.MaNV = NV.MaNV', 'TT.MaBieuHien IN (1, 2)', 'TT.ThoiGian IS NOT NULL'];
+        $params = ['employee_id' => $employeeId];
+        if ($fromDate !== '') {
+            $join[] = 'TT.ThoiGian >= :from_date';
+            $params['from_date'] = $fromDate . ' 00:00:00';
+        }
+        if ($toDate !== '') {
+            $join[] = 'TT.ThoiGian < :to_exclusive';
+            $params['to_exclusive'] = (new DateTimeImmutable($toDate))->modify('+1 day')->format('Y-m-d') . ' 00:00:00';
+        }
+
+        $statement = $pdo->prepare(
+            'SELECT
+                COUNT(CASE WHEN TT.MaBieuHien = 1 THEN 1 END) AS NormalCount,
+                COUNT(CASE WHEN TT.MaBieuHien = 2 THEN 1 END) AS FatigueCount,
+                COUNT(DISTINCT DATE(TT.ThoiGian)) AS RecordedDays
+            FROM NhanVien NV
+            LEFT JOIN LichSuTrangThai TT ON ' . implode(' AND ', $join) .
+            ' WHERE NV.MaNV = :employee_id AND ' . Database::activeEmployeePredicate('NV', $pdo) .
+            ' GROUP BY NV.MaNV'
+        );
+        $statement->execute($params);
+        return $statement->fetch(PDO::FETCH_ASSOC) ?: [];
+    }
+
     /** Check the employee foreign-key target before accepting a device test reading. */
     public function employeeExists(int $employeeId): bool
     {

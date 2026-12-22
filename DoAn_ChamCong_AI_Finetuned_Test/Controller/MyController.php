@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../Model/BO/MyBO.php';
+require_once __DIR__ . '/../Model/BO/HealthBO.php';
 require_once __DIR__ . '/../Service/AttendanceTimePolicy.php';
 require_once __DIR__ . '/../Service/MonthlyAttendanceSummary.php';
 require_once __DIR__ . '/AuthController.php';
@@ -38,6 +39,10 @@ final class MyController
         if (!in_array($activeTab, ['today', 'history', 'monitoring'], true)) {
             $activeTab = 'today';
         }
+        if ($activeTab === 'monitoring' && !array_key_exists('from_date', $_GET) && !array_key_exists('to_date', $_GET)) {
+            [$fromDate, $toDate] = HealthBO::recentRange(20);
+        }
+        $healthPresets = $activeTab === 'monitoring' ? [10 => HealthBO::recentRange(10), 20 => HealthBO::recentRange(20)] : [];
         $pageInput = $this->queryText('page') ?: '1';
         $page = filter_var($pageInput, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 1000000]]);
         $page = is_int($page) ? $page : 1;
@@ -60,7 +65,7 @@ final class MyController
 
         $profile = null;
         $today = ['shift' => null, 'attendance' => null];
-        $attendanceRows = $healthRows = [];
+        $attendanceRows = $healthRows = $healthStatistics = [];
         $totalRows = 0;
         $error = null;
         $todayDate = (new DateTimeImmutable('now', new DateTimeZone('Asia/Ho_Chi_Minh')))->format('Y-m-d');
@@ -112,6 +117,9 @@ final class MyController
             }
             if ($activeTab === 'monitoring') {
                 $healthRows = $this->my->findHealth($employeeId);
+                if ($errors === []) {
+                    $healthStatistics = (new HealthBO())->statusStatistics($employeeId, $fromDate, $toDate);
+                }
             }
         } catch (Throwable $exception) {
             error_log('Self-service read failed: ' . $exception->getMessage());

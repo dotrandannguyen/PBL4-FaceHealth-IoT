@@ -374,3 +374,8 @@ body { font-family: var(--ui-font); font-size: .9375rem; line-height: 1.5; }
     .admin-mobile-nav { display: flex; padding: 8px 14px 0; }
     .employee-shell.is-collapsed .sidebar-account-text { display: grid; }
 }
+
+/* Health statistics: separate the summary from the original history table. */
+.employee-page .health-section-title { margin: 20px 0 10px; font-size: 1rem; font-weight: 650; }
+.employee-page .health-statistics-note { margin: 8px 0 0; font-size: .82rem; color: var(--muted); }
+.employee-page .monitoring-page-size-row { flex-wrap: wrap; }

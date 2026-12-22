@@ -141,6 +141,28 @@ $myEmployeeCode = 'NV' . str_pad((string)$myEmployeeId, 3, '0', STR_PAD_LEFT);
             </table></div>
             <?php if ($totalPages > 1): ?><nav class="attendance-pagination" aria-label="Phân trang lịch sử cá nhân"><?php if ($page > 1): ?><a class="button button--secondary button--small" href="<?= $h($pageUrl($page - 1)) ?>">‹ Trước</a><?php endif; ?><span><?= (int)$page ?> / <?= (int)$totalPages ?></span><?php if ($page < $totalPages): ?><a class="button button--secondary button--small" href="<?= $h($pageUrl($page + 1)) ?>">Sau ›</a><?php endif; ?></nav><?php endif; ?>
         <?php else: ?>
+            <h2 class="health-section-title">Thống kê trạng thái</h2>
+            <form class="workspace-filters" method="get" data-auto-filter action="/">
+                <input type="hidden" name="action" value="my"><input type="hidden" name="tab" value="monitoring">
+                <div class="filter-grid">
+                    <div class="form-field"><label for="health-from">Từ ngày</label><input id="health-from" type="date" name="from_date" value="<?= $h($fromDate) ?>"><?php if (isset($errors['from_date'])): ?><p class="field-error"><?= $h($errors['from_date']) ?></p><?php endif; ?></div>
+                    <div class="form-field"><label for="health-to">Đến ngày</label><input id="health-to" type="date" name="to_date" value="<?= $h($toDate) ?>"><?php if (isset($errors['to_date'])): ?><p class="field-error"><?= $h($errors['to_date']) ?></p><?php endif; ?></div>
+                    <div class="monitoring-filter-reset"><noscript><button type="submit" class="button button--primary button--small">Lọc</button></noscript><a class="button button--secondary button--small" href="/?action=my&amp;tab=monitoring">Xóa lọc</a></div>
+                </div>
+                <?php if (isset($errors['date_range'])): ?><p class="field-error" role="alert"><?= $h($errors['date_range']) ?></p><?php endif; ?>
+                <div class="workspace-filter-actions monitoring-page-size-row">
+                    <?php foreach ($healthPresets as $days => [$start, $end]):
+                        $presetSelected = $fromDate === $start && $toDate === $end;
+                        $presetQuery = ['action' => 'my', 'tab' => 'monitoring', 'from_date' => $start, 'to_date' => $end];
+                    ?>
+                        <a class="button <?= $presetSelected ? 'button--primary' : 'button--secondary' ?> button--small" href="<?= $h('/?' . http_build_query($presetQuery)) ?>" <?= $presetSelected ? 'aria-current="true"' : '' ?>><?= (int)$days ?> ngày</a>
+                    <?php endforeach; ?>
+                </div>
+            </form>
+            <?php if ($error === null && $errors === []): ?>
+                <?php require __DIR__ . '/../health/status_statistics.php'; ?>
+            <?php endif; ?>
+            <h2 class="health-section-title">Lịch sử sức khỏe (tối đa 30 bản ghi mới nhất)</h2>
             <div class="my-history-block">
                 <div class="table-scroll"><table class="employee-table data-table">
                     <caption class="visually-hidden">Lịch sử sức khỏe cá nhân</caption>

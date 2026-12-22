@@ -167,30 +167,49 @@ final class DeviceApiController
                 $this->jsonResponse(['ok' => false, 'code' => 'CAMERA_SOURCE_UNAVAILABLE', 'message' => 'Không nhận được frame mới từ camera dùng chung.'], 503);
             }
 
-            $started = null;
-            $aiSessionId = '';
-            for ($attempt = 0; $attempt < 4; $attempt++) {
-                $started = $ai->startRecognitionSession();
-                $aiSessionId = strtolower((string)($started['session_id'] ?? ''));
-                if (($started['success'] ?? false) === true && preg_match('/^[a-f0-9]{32}$/D', $aiSessionId)) {
-                    break;
+            $iotStartedAt = microtime(true);
+            $recognition = null;
+            $terminalState = '';
+            for ($sessionAttempt = 0; $sessionAttempt < 2; $sessionAttempt++) {
+                $started = null;
+                $aiSessionId = '';
+                for ($attempt = 0; $attempt < 4; $attempt++) {
+                    $started = $ai->startRecognitionSession();
+                    $aiSessionId = strtolower((string)($started['session_id'] ?? ''));
+                    if (($started['success'] ?? false) === true && preg_match('/^[a-f0-9]{32}$/D', $aiSessionId)) {
+                        break;
+                    }
+                    if (empty($started['busy']) || $attempt >= 3) break;
+                    usleep(500000);
                 }
-                if (empty($started['busy']) || $attempt >= 3) break;
-                usleep(500000);
-            }
-            if (!is_array($started) || ($started['success'] ?? false) !== true || !preg_match('/^[a-f0-9]{32}$/D', $aiSessionId)) {
-                $this->writeKioskTouchState(null);
-                $this->jsonResponse(['ok' => false, 'code' => 'AI_RECOGNITION_UNAVAILABLE', 'message' => 'AI1 chưa thể bắt đầu nhận diện.'], 503);
-            }
-            $deadline = microtime(true) + 20.0;
-            do {
-                $recognition = $ai->recognitionSessionStatus($aiSessionId);
-                $state = strtoupper((string)($recognition['state'] ?? ''));
-                if (in_array($state, ['COMPLETED', 'ABORTED', 'FAILED'], true)) break;
-                usleep(250000);
-            } while (microtime(true) < $deadline);
+                if (!is_array($started) || ($started['success'] ?? false) !== true || !preg_match('/^[a-f0-9]{32}$/D', $aiSessionId)) {
+                    $this->writeKioskTouchState(null);
+                    $this->jsonResponse(['ok' => false, 'code' => 'AI_RECOGNITION_UNAVAILABLE', 'message' => 'AI1 chưa thể bắt đầu nhận diện.'], 503);
+                }
+                $deadline = microtime(true) + 20.0;
+                do {
+                    $recognition = $ai->recognitionSessionStatus($aiSessionId);
+                    $state = strtoupper((string)($recognition['state'] ?? ''));
+                    if (in_array($state, ['COMPLETED', 'ABORTED', 'FAILED'], true)) break;
+                    usleep(250000);
+                } while (microtime(true) < $deadline);
 
-            $terminalState = isset($recognition) ? strtoupper((string)($recognition['state'] ?? '')) : '';
+                $terminalState = isset($recognition) ? strtoupper((string)($recognition['state'] ?? '')) : '';
+                $retryReason = is_string($recognition['result']['retry_reason'] ?? null)
+                    ? strtoupper($recognition['result']['retry_reason'])
+                    : '';
+                if ($terminalState === 'ABORTED'
+                    && in_array($retryReason, ['CAMERA_TIMEOUT', 'STALE_FRAME'], true)
+                    && $sessionAttempt === 0
+                    && (microtime(true) - $iotStartedAt) < 7.0) {
+                    $refreshed = $cameraClient->captureSnapshotWithWarmup(4, 300000);
+                    if ($refreshed !== null) {
+                        $snapshot = $refreshed;
+                    }
+                    continue;
+                }
+                break;
+            }
             if (isset($recognition) && ($recognition['success'] ?? false) === true && $terminalState === 'ABORTED') {
                 $retryReason = is_string($recognition['result']['retry_reason'] ?? null)
                     ? $recognition['result']['retry_reason']

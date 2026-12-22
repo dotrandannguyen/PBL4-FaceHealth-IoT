@@ -37,6 +37,14 @@ static esp_err_t stream_handler(httpd_req_t *req) {
     digitalWrite(INDICATOR_LED_PIN, LOW); // BẬT ĐÈN LED ĐỎ BÁO ĐANG STREAM
     Serial.printf("[STREAM] >>> Client da ket noi! Bat camera stream (Core %d)...\n", xPortGetCoreID());
 
+    // Xa 2 frame cu con ton trong bo dem DMA PSRAM sau thoi gian nghi Standby
+    for (int i = 0; i < 2; i++) {
+        camera_fb_t *stale = esp_camera_fb_get();
+        if (stale) {
+            esp_camera_fb_return(stale);
+        }
+    }
+
     while (true) {
         fb = esp_camera_fb_get();
         if (!fb) {

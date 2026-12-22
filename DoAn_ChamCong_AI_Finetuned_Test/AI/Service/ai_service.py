@@ -97,6 +97,19 @@ def _recognition_session_timeout_seconds():
     return min(MAX_RECOGNITION_SESSION_TIMEOUT_SECONDS, max(8.5, configured))
 
 
+def _recognition_face_wait_seconds(is_esp32: bool) -> float:
+    """Bounded grace window to skip cold-start NO_FACE/BLUR frames while waiting for a live face."""
+    default_wait = 4.0 if is_esp32 else 1.2
+    raw = os.getenv("AI1_RECOGNITION_FACE_WAIT_SECONDS")
+    try:
+        configured = float(raw) if raw is not None else default_wait
+    except (TypeError, ValueError):
+        configured = default_wait
+    if not np.isfinite(configured):
+        configured = default_wait
+    return min(10.0, max(0.0, configured))
+
+
 def _select_attendance_face(frame, faces):
     """Keep single-face behavior; accept a crowd frame only with a clear subject."""
     if not faces:
@@ -551,7 +564,7 @@ class AIRuntime:
 
     def fetch_camera_snapshot(self):
         """Fetch one fresh frame from the shared camera owner with its sequence metadata."""
-        with urllib.request.urlopen(FLASK_CAMERA_FRAME_URL, timeout=1.5) as response:
+        with urllib.request.urlopen(FLASK_CAMERA_FRAME_URL, timeout=4.0) as response:
             if response.headers.get_content_type() != "image/jpeg":
                 raise RuntimeError("Camera relay did not return a JPEG frame.")
             raw = response.read(MAX_RECOGNITION_IMAGE_BYTES + 1)
@@ -1215,48 +1228,80 @@ class AIRuntime:
             is_esp32 = os.getenv("AI1_CAMERA_SOURCE", "webcam").strip().lower() in {"esp32", "esp32cam", "mjpeg"}
             max_frame_age = float(os.getenv("AI1_ESP32_STALE_SECONDS", "2.0")) if is_esp32 else 0.75
             min_sharpness = 12.0 if is_esp32 else 20.0
+            face_wait_seconds = _recognition_face_wait_seconds(is_esp32)
+            acquisition_deadline = min(deadline, time.monotonic() + face_wait_seconds)
+            skipped_transient = 0
 
             _ai_progress("Nhận diện khuôn mặt: bắt đầu lấy 3 khung hình.")
             for index in range(3):
-                if not self._recognition_session_running(session_id):
-                    raise RuntimeError("SESSION_ABORTED")
-                if index and time.monotonic() - last_capture_time < 0.25:
-                    time.sleep(max(0.0, 0.25 - (time.monotonic() - last_capture_time)))
-                packet = None
-                while time.monotonic() < deadline:
-                    try:
-                        raw, frame, sequence, captured_at = self.fetch_camera_snapshot()
-                        age = time.monotonic() - captured_at
-                        if (sequence > last_sequence and age <= max_frame_age and age >= -0.1):
-                            packet = raw, frame, sequence, captured_at
-                            break
-                    except Exception as exc:
-                        failure = str(exc)
-                    time.sleep(0.04)
-                if packet is None:
-                    raise RuntimeError("STALE_FRAME" if failure is None else "CAMERA_TIMEOUT")
+                last_transient_reason = None
+                while True:
+                    if not self._recognition_session_running(session_id):
+                        raise RuntimeError("SESSION_ABORTED")
+                    if last_transient_reason is None and index and time.monotonic() - last_capture_time < 0.25:
+                        time.sleep(max(0.0, 0.25 - (time.monotonic() - last_capture_time)))
+                    frame_wait_deadline = (
+                        min(deadline, acquisition_deadline, time.monotonic() + 0.45)
+                        if last_transient_reason is not None
+                        else deadline
+                    )
+                    packet = None
+                    while time.monotonic() < frame_wait_deadline:
+                        try:
+                            raw, frame, sequence, captured_at = self.fetch_camera_snapshot()
+                            age = time.monotonic() - captured_at
+                            if (sequence > last_sequence and age <= max_frame_age and age >= -0.1):
+                                packet = raw, frame, sequence, captured_at
+                                break
+                        except Exception as exc:
+                            failure = str(exc)
+                        time.sleep(0.04)
+                    if packet is None:
+                        if last_transient_reason is not None:
+                            raise RuntimeError(last_transient_reason)
+                        raise RuntimeError("STALE_FRAME" if failure is None else "CAMERA_TIMEOUT")
 
-                raw, frame, last_sequence, last_capture_time = packet
-                faces = self.engine.detect_embeddings(frame)
-                if not self._recognition_session_running(session_id):
-                    raise RuntimeError("SESSION_ABORTED")
-                face = _select_attendance_face(frame, faces)
-                embedding = normalize_embedding(face.get("embedding"))
-                if embedding.shape != (EMBEDDING_DIMENSIONS,):
-                    raise RuntimeError("INVALID_EMBEDDING")
-                sharpness = _face_sharpness(frame, face.get("bbox"))
-                if not np.isfinite(sharpness) or sharpness < min_sharpness:
-                    raise RuntimeError("BLUR")
-                captured.append({
-                    "raw": raw,
-                    "frame": frame.copy(),
-                    "embedding": embedding,
-                    "bbox": [float(value) for value in face["bbox"]],
-                    "sharpness": sharpness,
-                })
-                self._update_recognition_session(
-                    session_id, state="CAPTURING", captured_frames=len(captured),
-                    progress=f"{len(captured)}/3",
+                    raw, frame, last_sequence, last_capture_time = packet
+                    faces = self.engine.detect_embeddings(frame)
+                    if not self._recognition_session_running(session_id):
+                        raise RuntimeError("SESSION_ABORTED")
+                    try:
+                        face = _select_attendance_face(frame, faces)
+                    except RuntimeError as exc:
+                        if str(exc) == "NO_FACE" and time.monotonic() < acquisition_deadline:
+                            last_transient_reason = "NO_FACE"
+                            skipped_transient += 1
+                            time.sleep(0.06)
+                            continue
+                        raise
+                    embedding = normalize_embedding(face.get("embedding"))
+                    if embedding.shape != (EMBEDDING_DIMENSIONS,):
+                        raise RuntimeError("INVALID_EMBEDDING")
+                    sharpness = _face_sharpness(frame, face.get("bbox"))
+                    if not np.isfinite(sharpness) or sharpness < min_sharpness:
+                        if time.monotonic() < acquisition_deadline:
+                            last_transient_reason = "BLUR"
+                            skipped_transient += 1
+                            time.sleep(0.06)
+                            continue
+                        raise RuntimeError("BLUR")
+                    captured.append({
+                        "raw": raw,
+                        "frame": frame.copy(),
+                        "embedding": embedding,
+                        "bbox": [float(value) for value in face["bbox"]],
+                        "sharpness": sharpness,
+                    })
+                    self._update_recognition_session(
+                        session_id, state="CAPTURING", captured_frames=len(captured),
+                        progress=f"{len(captured)}/3",
+                    )
+                    break
+
+            if skipped_transient > 0:
+                logging.getLogger("ai1.recognition").debug(
+                    "Skipped %d transient NO_FACE/BLUR frames during acquisition window.",
+                    skipped_transient,
                 )
 
             _ai_progress("Nhận diện khuôn mặt: đủ 3 khung, kiểm tra cùng người và đối chiếu mẫu.")

@@ -211,6 +211,7 @@ bool initCamera() {
         config.frame_size   = FRAMESIZE_VGA;  // 640x480
         config.jpeg_quality = 12;
         config.fb_count     = 2;
+        config.grab_mode    = CAMERA_GRAB_LATEST; // Luon lay frame moi nhat, tranh frame cu dong bang trong DMA
     } else {
         config.frame_size   = FRAMESIZE_CIF;  // 400x296
         config.jpeg_quality = 15;

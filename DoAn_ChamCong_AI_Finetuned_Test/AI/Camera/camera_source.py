@@ -136,9 +136,22 @@ def validate_stream_url(url: str) -> str:
 class Esp32MjpegSource(CameraSource):
     """Reconnectable MJPEG reader that exposes only recent, decoded JPEG frames."""
 
-    def __init__(self, url=DEFAULT_ESP32_STREAM_URL, stale_seconds=STALE_FRAME_SECONDS, startup_wait_seconds=2.5):
+    _mdns_cache: dict[str, tuple[str, float]] = {}
+    _mdns_cache_lock = threading.Lock()
+    _MDNS_CACHE_TTL_SECONDS = 60.0
+
+    def __init__(self, url=DEFAULT_ESP32_STREAM_URL, stale_seconds=STALE_FRAME_SECONDS,
+                 startup_wait_seconds=3.5, warmup_frames=None):
         self.url = validate_stream_url(url)
         self.stale_seconds = float(stale_seconds)
+        if warmup_frames is None:
+            raw_warmup = os.getenv("AI1_ESP32_WARMUP_FRAMES", "4")
+            try:
+                warmup_frames = int(raw_warmup)
+            except (TypeError, ValueError):
+                warmup_frames = 4
+        self._warmup_frames = max(0, int(warmup_frames))
+        self._warmup_remaining = self._warmup_frames
         self._lock = threading.Lock()
         self._running = True
         self._sequence = 0
@@ -163,12 +176,25 @@ class Esp32MjpegSource(CameraSource):
         parsed = urlsplit(self.url)
         hostname = parsed.hostname or ""
         if hostname.endswith(".local"):
+            now = time.monotonic()
+            with self._mdns_cache_lock:
+                cached = self._mdns_cache.get(hostname)
+                if cached is not None and now - cached[1] < self._MDNS_CACHE_TTL_SECONDS:
+                    return self.url.replace(hostname, cached[0], 1)
             try:
                 address = socket.gethostbyname(hostname)
+                with self._mdns_cache_lock:
+                    self._mdns_cache[hostname] = (address, time.monotonic())
                 return self.url.replace(hostname, address, 1)
             except OSError:
                 return self.url
         return self.url
+
+    def _invalidate_mdns_cache(self) -> None:
+        hostname = urlsplit(self.url).hostname or ""
+        if hostname.endswith(".local"):
+            with self._mdns_cache_lock:
+                self._mdns_cache.pop(hostname, None)
 
     def _decode_jpegs(self, buffer: bytearray) -> None:
         while self._running:
@@ -191,6 +217,10 @@ class Esp32MjpegSource(CameraSource):
             frame = cv2.imdecode(np.frombuffer(encoded, dtype=np.uint8), cv2.IMREAD_COLOR)
             if frame is None or frame.ndim != 3 or frame.size == 0:
                 continue
+            warmup_left = getattr(self, "_warmup_remaining", 0)
+            if warmup_left > 0:
+                self._warmup_remaining = warmup_left - 1
+                continue
             with self._lock:
                 self._sequence += 1
                 self._latest = FramePacket(frame, self._sequence, time.monotonic())
@@ -201,6 +231,8 @@ class Esp32MjpegSource(CameraSource):
     def _read_stream(self) -> None:
         while self._running:
             buffer = bytearray()
+            if hasattr(self, "_warmup_frames"):
+                self._warmup_remaining = int(self._warmup_frames)
             try:
                 request = urllib.request.Request(self._connection_url(), headers={"User-Agent": "AI1-CameraSource"})
                 with urllib.request.urlopen(request, timeout=3.0) as response:
@@ -211,7 +243,7 @@ class Esp32MjpegSource(CameraSource):
                         buffer.extend(chunk)
                         self._decode_jpegs(buffer)
             except Exception:
-                pass
+                self._invalidate_mdns_cache()
             if self._running:
                 time.sleep(0.5)
 
@@ -234,6 +266,15 @@ class FramePump:
         self._lock = threading.Lock()
         self._running = True
         self._latest: FramePacket | None = None
+        self._initial_sequence = -1
+        try:
+            initial = self.source.get_frame()
+        except Exception:
+            initial = None
+        if (initial is not None and isinstance(initial.frame, np.ndarray)
+                and initial.frame.ndim == 3 and initial.frame.shape[2] == 3 and initial.frame.size > 0):
+            self._latest = FramePacket(initial.frame.copy(), initial.sequence, initial.captured_at)
+            self._initial_sequence = initial.sequence
         self._worker = threading.Thread(target=self._pump, daemon=True, name="ai1-frame-pump")
         self._worker.start()
 
@@ -241,7 +282,7 @@ class FramePump:
         return self._running and self.source.is_opened()
 
     def _pump(self) -> None:
-        last_sequence = -1
+        last_sequence = self._initial_sequence
         while self._running:
             try:
                 packet = self.source.get_frame()

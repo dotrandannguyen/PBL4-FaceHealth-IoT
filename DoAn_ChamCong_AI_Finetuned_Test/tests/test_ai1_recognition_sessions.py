@@ -279,6 +279,47 @@ class RecognitionSessionTests(unittest.TestCase):
         self.assertEqual(record["state"], "ABORTED")
         self.assertEqual(record["result"]["retry_reason"], "NO_FACE")
 
+    def test_recognition_session_recovers_from_initial_no_face_and_blur_frames(self):
+        runtime = self.runtime([0, 0, 0])
+        blurry = np.full((160, 160, 3), 120, dtype=np.uint8)
+        sharp = frame_with_noise(77, 100)
+        ok_b, enc_b = cv2.imencode(".jpg", blurry)
+        ok_s, enc_s = cv2.imencode(".jpg", sharp)
+        self.assertTrue(ok_b and ok_s)
+        # First 2 frames: NO_FACE; 3rd frame: BLUR; next 3 frames: sharp valid face
+        sequence_frames = [
+            (enc_s.tobytes(), sharp, 1, []),
+            (enc_s.tobytes(), sharp, 2, []),
+            (enc_b.tobytes(), blurry, 3, [{"embedding": vector(0), "bbox": [10, 10, 150, 150]}]),
+            (enc_s.tobytes(), sharp, 4, [{"embedding": vector(0), "bbox": [10, 10, 150, 150]}]),
+            (enc_s.tobytes(), sharp, 5, [{"embedding": vector(0), "bbox": [10, 10, 150, 150]}]),
+            (enc_s.tobytes(), sharp, 6, [{"embedding": vector(0), "bbox": [10, 10, 150, 150]}]),
+        ]
+        cursor = {"i": 0}
+
+        def next_packet():
+            idx = min(cursor["i"], len(sequence_frames) - 1)
+            cursor["i"] += 1
+            raw_b, img, seq, _ = sequence_frames[idx]
+            return raw_b, img, seq, time.monotonic()
+
+        det_cursor = {"i": 0}
+
+        def detect(_frame):
+            idx = min(det_cursor["i"], len(sequence_frames) - 1)
+            det_cursor["i"] += 1
+            return sequence_frames[idx][3]
+
+        runtime.fetch_camera_snapshot = next_packet
+        runtime.engine.detect_embeddings = detect
+        with patch.dict(os.environ, {"AI1_CAMERA_SOURCE": "esp32", "AI1_RECOGNITION_FACE_WAIT_SECONDS": "3.0"}):
+            started = runtime.start_recognition_session()
+            record = self.wait_for_terminal(runtime, started["session_id"], timeout_seconds=5)
+        self.assertEqual(record["state"], "COMPLETED")
+        self.assertEqual(record["captured_frames"], 3)
+        self.assertTrue(record["result"]["recognized"])
+        self.assertEqual(record["result"]["ma_nv"], 7)
+
     def test_timeout_aborts_session_and_late_worker_cannot_replace_result(self):
         release_inference = __import__("threading").Event()
         runtime = self.runtime([0, 0, 0], release_inference)
@@ -367,6 +408,40 @@ class CameraSourceTests(unittest.TestCase):
         source._decode_jpegs(bytearray(b"multipart-header" + encoded.tobytes() + b"tail"))
         self.assertEqual(source._sequence, 1)
         self.assertIsNotNone(source.get_frame())
+
+    def test_esp32_mjpeg_source_discards_warmup_dma_frames_before_first_frame(self):
+        frames = [np.full((16, 16, 3), val, dtype=np.uint8) for val in (10, 20, 30, 40, 200)]
+        encoded_stream = bytearray()
+        for f in frames:
+            ok, enc = cv2.imencode(".jpg", f)
+            self.assertTrue(ok)
+            encoded_stream.extend(b"--frame\r\n" + enc.tobytes() + b"\r\n")
+        source = object.__new__(Esp32MjpegSource)
+        source._running = True
+        source._lock = __import__("threading").Lock()
+        source._sequence = 0
+        source._latest = None
+        source._warmup_frames = 4
+        source._warmup_remaining = 4
+        source._first_frame_event = __import__("threading").Event()
+        source.stale_seconds = 2.0
+        source._decode_jpegs(encoded_stream)
+        self.assertEqual(source._sequence, 1)
+        self.assertTrue(source._first_frame_event.is_set())
+        pkt = source.get_frame()
+        self.assertIsNotNone(pkt)
+        self.assertGreater(float(pkt.frame.mean()), 150.0)
+
+    def test_frame_pump_seeds_initial_frame_immediately(self):
+        source = SequenceCameraSource()
+        pump = FramePump(source, stale_seconds=1.0)
+        try:
+            # Must be non-None immediately without waiting for background thread wakeup
+            pkt = pump.get_frame()
+            self.assertIsNotNone(pkt)
+            self.assertGreaterEqual(pkt.sequence, 1)
+        finally:
+            pump.release()
 
     def test_esp32_stream_reconnects_after_a_failed_connection(self):
         ok, encoded = cv2.imencode(".jpg", np.full((16, 16, 3), 90, dtype=np.uint8))

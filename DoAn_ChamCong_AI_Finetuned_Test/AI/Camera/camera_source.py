@@ -145,11 +145,11 @@ class Esp32MjpegSource(CameraSource):
         self.url = validate_stream_url(url)
         self.stale_seconds = float(stale_seconds)
         if warmup_frames is None:
-            raw_warmup = os.getenv("AI1_ESP32_WARMUP_FRAMES", "4")
+            raw_warmup = os.getenv("AI1_ESP32_WARMUP_FRAMES", "6")
             try:
                 warmup_frames = int(raw_warmup)
             except (TypeError, ValueError):
-                warmup_frames = 4
+                warmup_frames = 6
         self._warmup_frames = max(0, int(warmup_frames))
         self._warmup_remaining = self._warmup_frames
         self._lock = threading.Lock()

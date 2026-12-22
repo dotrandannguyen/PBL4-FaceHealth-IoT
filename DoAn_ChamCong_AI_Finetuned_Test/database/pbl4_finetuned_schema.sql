@@ -1,7 +1,7 @@
--- PBL4 AI2 demo: 22 tables and AI2 reference labels. No employee data, credentials, or DROP statements.
+-- PBL4 AI2 demo: 19 tables and AI2 reference labels. No employee data, credentials, or DROP statements.
 -- Import into a NEW EMPTY scratch database selected separately.
 -- Not a full deployment seed; no accounts or sample histories are included.
--- Keeps device test, original/Fine-tuned galleries, and both attendance models.
+-- Keeps the Fine-tuned gallery, attendance records and fatigue status; no obsolete attendance configuration table.
 SET NAMES utf8mb4;
 SET @PBL4_PREV_FK_CHECKS = @@SESSION.FOREIGN_KEY_CHECKS;
 SET SESSION FOREIGN_KEY_CHECKS = 0;
@@ -15,13 +15,6 @@ CREATE TABLE `calamviec` (
   `TrangThai` tinyint(1) NOT NULL DEFAULT 1,
   PRIMARY KEY (`MaCa`)
 ) ENGINE=InnoDB AUTO_INCREMENT=79 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-
-CREATE TABLE `cauhinhchamcong` (
-  `MaCauHinh` varchar(64) NOT NULL,
-  `GiaTri` varchar(255) NOT NULL,
-  `CapNhatLuc` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
-  PRIMARY KEY (`MaCauHinh`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 CREATE TABLE `chamcong` (
   `MaCC` int(11) NOT NULL AUTO_INCREMENT,

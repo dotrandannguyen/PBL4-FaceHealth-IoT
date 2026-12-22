@@ -377,6 +377,9 @@
                         if (isVitalsWarning) {
                             tone = 'error';
                             title = 'Cảnh báo sức khỏe chưa ổn định';
+                        } else if (payload.fatigue_status === 'Fatigue') {
+                            tone = 'error';
+                            title = 'Cảnh báo mệt mỏi';
                         } else if (attAction === 'CHECK_IN') {
                             title = `Chấm công vào thành công${shiftPart}`;
                         } else if (attAction === 'CHECK_OUT') {
